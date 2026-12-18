@@ -250,6 +250,7 @@
           <div><span>Added by</span><b>${esc(r.invitedBy || '—')}</b></div>
           <div><span>Email</span><b>${esc(r.email)}</b></div>
           <div><span>Signed</span><b>${fmtDateTime(r.signedAt)}</b></div>
+          <div><span>How they signed</span><b>${r.signatureMethod === 'scan' ? 'Scanned from paper' : 'Drawn on a touchscreen'}</b></div>
         </div>
       </div>
       <div class="sig">

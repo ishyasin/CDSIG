@@ -33,10 +33,7 @@
     <label class="field">Full name<input id="fullName" autocomplete="name" maxlength="80" required><span class="hint-text" id="nameNote" hidden>Set by the person who invited you. If it's wrong, ask pharmacy governance to change it.</span></label>
     <label class="field">Professional Registration Number<input id="pin" class="serial" autocomplete="off" maxlength="12" required></label>
     <label class="field">Job title and band<input id="jobTitle" maxlength="80" placeholder="e.g. Registered Nurse, Band 5" required></label>
-    <div class="field"><span id="sigLbl">Signature</span>
-      <div class="sigbox" id="sigBox"><canvas id="sigPad" aria-labelledby="sigLbl" role="img"></canvas><span class="hint">Sign with your finger, as you sign on CD orders</span></div>
-      <div class="sigrow"><span class="small muted">Sign inside the box.</span><button type="button" class="linkbtn" id="clearSig">Clear</button></div>
-    </div>
+    <div id="sigCap"></div>
     <label class="check box"><input type="checkbox" id="confirm"><span>I confirm these details are mine and this is the signature I will use to order controlled drugs for this ward.</span></label>
     <div id="formAlert"></div>
     <button class="btn btn-teal" type="submit" id="btn" style="min-height:54px;font-size:17px">Submit to pharmacy</button>
@@ -45,6 +42,7 @@
   <section class="card" id="done" hidden>
     <h2>Thank you</h2>
     <p id="doneMsg"></p>
+    <div class="alert alert-warn" id="destroyNote" hidden role="note"><b>Now destroy the paper with your signature on it.</b> Tear it up and put it in confidential waste.</div>
     <p class="small muted">You can close this page. The link no longer works.</p>
   </section>
 </main>
@@ -54,7 +52,7 @@
 {
   const TOKEN = location.hash.slice(1);
   history.replaceState(null, '', location.pathname);
-  let pad = null;
+  let cap = null;
   (async () => {
     try {
       const l = await publicApi('get-sign-link', { token: TOKEN });
@@ -69,8 +67,7 @@
       $('fullName').value = l.fullName; $('pin').value = l.pin; $('jobTitle').value = l.jobTitle;
       if (l.nameLocked) { $('fullName').readOnly = true; $('fullName').classList.add('locked'); $('nameNote').hidden = false; }
       $('form').hidden = false;
-      pad = SigPad($('sigPad'), $('sigBox'));
-      $('clearSig').addEventListener('click', () => pad.clear());
+      cap = mountSignature($('sigCap'), l.methods || { touch: true, scan: false });
     } catch (err) {
       $('where').textContent = '';
       showAlert('alert', err.message);
@@ -81,16 +78,17 @@
     if ($('fullName').value.trim().length < 2) return showAlert('formAlert', 'Enter your full name.');
     if (!$('pin').value.trim()) return showAlert('formAlert', 'Enter your Professional Registration Number.');
     if ($('jobTitle').value.trim().length < 2) return showAlert('formAlert', 'Enter your job title and band.');
-    if (!pad || !pad.inked) return showAlert('formAlert', 'Add your signature in the box.');
+    if (!cap || !cap.ready) return showAlert('formAlert', cap ? cap.missing() : 'Add your signature.');
     if (!$('confirm').checked) return showAlert('formAlert', 'Tick the box to confirm your details and signature.');
     setBusy($('btn'), true, 'Submitting…');
     try {
       const out = await publicApi('submit-sign-link', {
-        token: TOKEN, fullName: $('fullName').value, pin: $('pin').value, jobTitle: $('jobTitle').value, signature: pad.png(), confirm: true,
+        token: TOKEN, fullName: $('fullName').value, pin: $('pin').value, jobTitle: $('jobTitle').value, signature: cap.png(), method: cap.method, confirm: true,
       });
       $('form').hidden = true;
       $('done').hidden = false;
       $('doneMsg').textContent = `Your details have gone to pharmacy for ${out.wardName}. Once they have checked your name and Professional Registration Number, you are on the list.`;
+      if (cap.method === 'scan') $('destroyNote').hidden = false;
     } catch (err) {
       showAlert('formAlert', err.message);
       setBusy($('btn'), false);

@@ -1,6 +1,6 @@
 // Signatory Manager by ED&G™ — shared client code
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 
 const SUPABASE_URL = 'https://cphiajzdvmykuiphguib.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_DfnjpPZpXhnneeQ4E9H2tQ_iCDxSX32';
@@ -381,6 +381,8 @@ function SigPad(canvas, box, onChange = () => {}) {
   const end = () => { drawing = false; document.body.classList.remove('signing'); };
   canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
   window.addEventListener('resize', size);
+  // Re-measure when the pad first becomes visible (e.g. a hidden form or tab is opened).
+  if ('ResizeObserver' in window) new ResizeObserver(() => { if (canvas.getBoundingClientRect().width && canvas.width !== Math.round(canvas.getBoundingClientRect().width * Math.min(window.devicePixelRatio || 1, 2))) size(); }).observe(canvas);
   size();
   return {
     get inked() { return inked; },
@@ -395,5 +397,227 @@ function SigPad(canvas, box, onChange = () => {}) {
       o.drawImage(canvas, 0, 0, out.width, out.height);
       return out.toDataURL('image/png');
     },
+  };
+}
+
+// ── Scanning a signature from paper ─────────────────────────────────────────
+// Takes a phone photo of a signature in black ink on white paper, separates
+// the ink from the paper, checks it is dark and clear enough, and returns a
+// cropped black-on-white PNG. The photo itself is never stored or sent.
+function processScan(file) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\//.test(file.type)) return reject(new Error('That file is not a photo. Take a photo of your signature.'));
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That photo couldn't be opened. Try taking it again.")); };
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      try { resolve(inkFromImage(img, img.naturalWidth, img.naturalHeight, 0, 0, img.naturalWidth, img.naturalHeight, 1600)); }
+      catch (err) { reject(err); }
+    };
+    img.src = url;
+  });
+}
+
+// Finds the ink in part of an image or video frame (sx, sy, sw, sh) and returns
+// a 600 × 200 black-on-white PNG, or throws an error saying what is wrong.
+// With check = true it only checks and returns true (used for the live camera).
+function inkFromImage(src, natW, natH, sx0, sy0, sw0, sh0, maxSide, check = false) {
+  {
+    {
+      const scale = Math.min(1, maxSide / Math.max(sw0, sh0));
+      const W = Math.max(1, Math.round(sw0 * scale)), H = Math.max(1, Math.round(sh0 * scale));
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const x = c.getContext('2d', { willReadFrequently: true });
+      x.drawImage(src, sx0, sy0, sw0, sh0, 0, 0, W, H);
+      const px = x.getImageData(0, 0, W, H).data;
+      const lum = new Float32Array(W * H);
+      for (let i = 0; i < W * H; i++) lum[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+      // Paper brightness, measured in tiles so uneven light doesn't swamp the ink.
+      const T = 48, tw = Math.ceil(W / T), th = Math.ceil(H / T), bg = new Float32Array(tw * th);
+      let paper = 0;
+      for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+        const vals = [];
+        for (let y = ty * T; y < Math.min(H, ty * T + T); y += 2) for (let xx = tx * T; xx < Math.min(W, tx * T + T); xx += 2) vals.push(lum[y * W + xx]);
+        vals.sort((a, b) => a - b);
+        const b = vals[Math.floor(vals.length * 0.9)] || 255;
+        bg[ty * tw + tx] = b; paper += b;
+      }
+      paper /= tw * th;
+      if (paper < 120) throw (new Error("Too dark, or the paper isn't white. Use plain white paper in good light."));
+      const ink = new Uint8Array(W * H);
+      let count = 0, minX = W, minY = H, maxX = -1, maxY = -1;
+      const contrasts = [];
+      for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
+        const i = y * W + xx, b = bg[Math.floor(y / T) * tw + Math.floor(xx / T)], k = 1 - lum[i] / Math.max(b, 1);
+        if (k > 0.2) {
+          ink[i] = 1; count++; if ((count & 7) === 0) contrasts.push(k);
+          if (xx < minX) minX = xx; if (xx > maxX) maxX = xx; if (y < minY) minY = y; if (y > maxY) maxY = y;
+        }
+      }
+      const frac = count / (W * H);
+      if (frac < 0.0002 || maxX < 0) throw (new Error('No signature found yet. Sign in black ink on white paper and fill the box with it.'));
+      if (frac > 0.22) throw (new Error('Too much of the photo is dark. Photograph only your signature on plain white paper, with no shadows or other writing.'));
+      const bw = maxX - minX + 1, bh = maxY - minY + 1;
+      if ((bw < W * 0.2 && bh < H * 0.2) || frac < 0.0015) throw (new Error('The signature is too small. Move the phone closer so it fills the box.'));
+      contrasts.sort((a, b) => a - b);
+      const median = contrasts[Math.floor(contrasts.length / 2)] || 0;
+      if (median < 0.5) throw (new Error('The lines are too faint and would be rejected. Sign again in black ink, pressing firmly, and retake the photo in good light.'));
+
+      if (check) return true;
+      // Crop to the ink with a margin and fit into a 600 × 200 image, black ink on white.
+      const pad = Math.round(Math.max(bw, bh) * 0.06);
+      const sx = Math.max(0, minX - pad), sy = Math.max(0, minY - pad), sw = Math.min(W - sx, bw + pad * 2), sh = Math.min(H - sy, bh + pad * 2);
+      const clean = document.createElement('canvas'); clean.width = sw; clean.height = sh;
+      const cx = clean.getContext('2d'), out = cx.createImageData(sw, sh);
+      for (let y = 0; y < sh; y++) for (let xx = 0; xx < sw; xx++) {
+        const o = (y * sw + xx) * 4, on = ink[(y + sy) * W + (xx + sx)];
+        out.data[o] = on ? 15 : 255; out.data[o + 1] = on ? 27 : 255; out.data[o + 2] = on ? 51 : 255; out.data[o + 3] = 255;
+      }
+      cx.putImageData(out, 0, 0);
+      const f = Math.min(600 / sw, 200 / sh, 1);
+      const fin = document.createElement('canvas'); fin.width = 600; fin.height = 200;
+      const fx = fin.getContext('2d');
+      fx.fillStyle = '#fff'; fx.fillRect(0, 0, 600, 200);
+      fx.imageSmoothingQuality = 'high';
+      fx.drawImage(clean, (600 - sw * f) / 2, (200 - sh * f) / 2, sw * f, sh * f);
+      return fin.toDataURL('image/png');
+    }
+  }
+}
+
+const SCAN_STEPS = [
+  'Sign on a clean sheet of <b>plain white paper</b> (no lines, no other writing).',
+  'Use a <b>black pen</b> and press firmly. Pencil, coloured ink, faint or broken lines will be rejected.',
+  'Sign <b>large</b>, in the middle of the paper, as you sign on CD orders.',
+  'Put the paper on a flat surface in <b>good light</b>, with no shadows across it.',
+  'Open the camera and hold your phone straight above the paper so the signature <b>fills the box</b>. It is captured automatically once it is clear.',
+];
+const DESTROY_NOTE = 'Once you have submitted, destroy the paper with your signature on it: tear it up and put it in confidential waste.';
+
+// Signature capture for the signing pages: touch, scan, or a choice of both,
+// depending on what the developer has switched on for the trust.
+function mountSignature(box, methods = { touch: true, scan: false }) {
+  const both = methods.touch && methods.scan;
+  let method = methods.touch ? 'touch' : 'scan', scanned = null, pad = null, camOn = false;
+  box.innerHTML = `
+    <div class="field" style="gap:10px"><span id="sigLbl">Signature</span>
+      ${both ? `<div class="sigtabs" role="tablist" aria-label="How to give your signature">
+        <button type="button" role="tab" data-m="touch" aria-selected="true">Sign on this screen</button>
+        <button type="button" role="tab" data-m="scan" aria-selected="false">Scan from paper</button></div>` : ''}
+      <div data-panel="touch" ${methods.touch ? '' : 'hidden'}>
+        <div class="sigbox"><canvas aria-labelledby="sigLbl" role="img"></canvas><span class="hint">Sign here with your finger, as you sign on CD orders</span></div>
+        <div class="sigrow"><span class="small muted">Sign inside the box.</span><button type="button" class="linkbtn" data-clear>Clear</button></div>
+      </div>
+      <div data-panel="scan" hidden class="stack" style="gap:12px">
+        <ol class="scan-steps">${SCAN_STEPS.map((x) => `<li>${x}</li>`).join('')}</ol>
+        <div class="alert alert-warn small" role="note"><b>After you finish:</b> ${DESTROY_NOTE}</div>
+        <button type="button" class="btn btn-teal" data-cam-open>Open the camera</button>
+        <div class="cam" data-cam hidden>
+          <div class="cam-view"><video playsinline muted autoplay></video><div class="cam-frame" aria-hidden="true"></div></div>
+          <div class="cam-status" role="status" aria-live="polite">Hold the phone over your signature so it sits inside the box.</div>
+          <div class="row-btns"><button type="button" class="btn btn-secondary" data-cam-close>Close camera</button><button type="button" class="btn btn-primary" data-cam-snap disabled>Capture now</button></div>
+        </div>
+        <label class="linkbtn scan-btn" data-filewrap><input type="file" accept="image/*" capture="environment" data-file><span data-label>Camera not working? Take or choose a photo instead</span></label>
+        <div data-out></div>
+      </div>
+    </div>`;
+  const tPanel = box.querySelector('[data-panel=touch]'), sPanel = box.querySelector('[data-panel=scan]');
+  pad = SigPad(box.querySelector('canvas'), box.querySelector('.sigbox'));
+  box.querySelector('[data-clear]').addEventListener('click', () => pad.clear());
+  function show(m) {
+    if (m !== 'scan' && camOn) stopCam();
+    method = m;
+    tPanel.hidden = m !== 'touch'; sPanel.hidden = m !== 'scan';
+    box.querySelectorAll('.sigtabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.m === m)));
+  }
+  box.querySelectorAll('.sigtabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.m)));
+  show(method);
+  const out = box.querySelector('[data-out]');
+  // ── Live camera: watches for dark ink on white paper inside the box and captures it automatically ──
+  const cam = box.querySelector('[data-cam]'), video = cam.querySelector('video'), status = cam.querySelector('.cam-status'), snap = box.querySelector('[data-cam-snap]');
+  let stream = null, timer = 0, goodRun = 0;
+  const FRAME_W = 0.84, FRAME_RATIO = 3; // box is 84% of the picture's width, 3 times as wide as it is tall
+  function frameRect() {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const w = vw * FRAME_W, h = Math.min(vh * 0.9, w / FRAME_RATIO);
+    return [(vw - w) / 2, (vh - h) / 2, w, h];
+  }
+  function placeFrame() {
+    if (!video.videoWidth) return;
+    const [, , w, h] = frameRect();
+    const f = cam.querySelector('.cam-frame');
+    f.style.width = `${(w / video.videoWidth) * 100}%`; f.style.height = `${(h / video.videoHeight) * 100}%`;
+  }
+  function stopCam() {
+    camOn = false;
+    clearInterval(timer); timer = 0; goodRun = 0;
+    if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+    video.srcObject = null; cam.hidden = true;
+    box.querySelector('[data-cam-open]').hidden = false;
+  }
+  function capture() {
+    try {
+      const [x0, y0, w, h] = frameRect();
+      scanned = inkFromImage(video, video.videoWidth, video.videoHeight, x0, y0, w, h, 1600);
+      stopCam();
+      out.innerHTML = `<div class="stack" style="gap:8px"><span class="small muted">This is how your signature will look. If it's not clear, open the camera and capture it again.</span>
+        <img class="sig-img big" src="${scanned}" alt="Your scanned signature"></div>`;
+      box.querySelector('[data-cam-open]').textContent = 'Capture it again';
+    } catch (err) { status.textContent = err.message; status.className = 'cam-status bad'; goodRun = 0; }
+  }
+  function checkFrame() {
+    if (!video.videoWidth) return;
+    try {
+      const [x0, y0, w, h] = frameRect();
+      inkFromImage(video, video.videoWidth, video.videoHeight, x0, y0, w, h, 420, true);
+      goodRun++;
+      snap.disabled = false;
+      status.className = 'cam-status good';
+      status.textContent = goodRun >= 3 ? 'Signature found. Capturing…' : 'Signature found. Hold still…';
+      if (goodRun >= 4) capture();
+    } catch (err) {
+      goodRun = 0; snap.disabled = true;
+      status.className = 'cam-status bad'; status.textContent = err.message;
+    }
+  }
+  box.querySelector('[data-cam-open]').addEventListener('click', async () => {
+    if (!navigator.mediaDevices?.getUserMedia) { out.innerHTML = '<div class="alert alert-error" role="alert">This browser can\'t open the camera here. Use "Take or choose a photo instead".</div>'; return; }
+    out.innerHTML = '';
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    } catch {
+      out.innerHTML = '<div class="alert alert-error" role="alert">The camera could not be opened. Allow camera access for this page in your phone\'s settings, or use "Take or choose a photo instead".</div>';
+      return;
+    }
+    scanned = null; camOn = true;
+    video.srcObject = stream;
+    cam.hidden = false; box.querySelector('[data-cam-open]').hidden = true;
+    status.className = 'cam-status'; status.textContent = 'Hold the phone over your signature so it sits inside the box.';
+    video.onloadedmetadata = () => { placeFrame(); video.play().catch(() => {}); };
+    clearInterval(timer); timer = setInterval(checkFrame, 450);
+  });
+  box.querySelector('[data-cam-close]').addEventListener('click', stopCam);
+  snap.addEventListener('click', capture);
+  window.addEventListener('pagehide', () => { if (camOn) stopCam(); });
+  box.querySelector('[data-file]').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    scanned = null;
+    out.innerHTML = '<div class="alert alert-info" role="status">Checking your photo…</div>';
+    try {
+      scanned = await processScan(f);
+      out.innerHTML = `<div class="stack" style="gap:8px"><span class="small muted">This is how your signature will look. If it's not clear, take the photo again.</span>
+        <img class="sig-img big" src="${scanned}" alt="Your scanned signature"></div>`;
+      box.querySelector('[data-label]').textContent = 'Take or choose the photo again';
+    } catch (err) {
+      out.innerHTML = `<div class="alert alert-error" role="alert">${esc(err.message)}</div>`;
+    }
+  });
+  return {
+    get method() { return method; },
+    get ready() { return method === 'touch' ? pad.inked : !!scanned; },
+    missing() { return method === 'touch' ? 'Add your signature in the box.' : 'Scan your signature on paper with the camera first.'; },
+    png() { return method === 'touch' ? pad.png() : scanned; },
   };
 }

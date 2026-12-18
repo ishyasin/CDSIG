@@ -42,7 +42,7 @@
       const sites = D.sites.filter((s) => s.trust_id === t.id);
       const gov = D.governance.filter((g) => g.trust_id === t.id);
       return `<section class="card trust">
-        <div class="trust-head"><div><h2>${esc(t.name)} ${t.active ? '' : '<span class="pill pill-red">Suspended</span>'}</h2><span class="small muted">Review every ${t.review_months} month${t.review_months === 1 ? '' : 's'}</span></div>
+        <div class="trust-head"><div><h2>${esc(t.name)} ${t.active ? '' : '<span class="pill pill-red">Suspended</span>'}</h2><span class="small muted">Review every ${t.review_months} month${t.review_months === 1 ? '' : 's'} · Signing: ${esc(sigText(t))}</span></div>
           <div class="actions"><button class="btn btn-secondary btn-sm" data-op="edit-trust" data-id="${t.id}">Edit trust</button><button class="btn btn-secondary btn-sm" data-op="add-site" data-id="${t.id}">Add site</button><button class="btn btn-teal btn-sm" data-op="add-gov" data-id="${t.id}">Add governance account</button></div></div>
         <div class="stack" style="gap:6px"><h3>Pharmacy Governance</h3>
           ${gov.length ? `<table class="t"><tbody>${gov.map((g) => `<tr><th scope="row">${esc(g.first_name)} ${esc(g.last_name)}<span class="sub">${esc(g.user_id)} · ${esc(g.email || '')}</span></th><td>${g.active ? '<span class="pill pill-green">Active</span>' : '<span class="pill pill-red">Suspended</span>'}</td>
@@ -69,11 +69,15 @@
   const TRUST_FIELDS = (t = {}) => [
     { id: 'name', label: 'Trust name', value: t.name, required: true },
     { id: 'reviewMonths', label: 'Ward review interval (months)', type: 'number', value: String(t.review_months || 6), required: true },
+    { id: 'sigTouch', type: 'checkbox', label: '<b>Sign on the touchscreen</b>: draw the signature with a finger on the phone', value: t.sig_touch !== false },
+    { id: 'sigScan', type: 'checkbox', label: '<b>Scan from paper</b>: sign in black ink on white paper and capture it with the phone camera', value: !!t.sig_scan },
   ];
+  const sigText = (t) => [t.sig_touch && 'touchscreen', t.sig_scan && 'scan from paper'].filter(Boolean).join(' and ');
   $('addTrust').addEventListener('click', async () => {
     const o = await dialog({ title: 'Add a trust', fields: TRUST_FIELDS(), confirm: 'Add trust' });
     if (!o) return;
-    if (await run($('addTrust'), () => dev('dev-save-trust', { name: o.name, reviewMonths: Number(o.reviewMonths) }), 'Trust added')) load();
+    if (!o.sigTouch && !o.sigScan) return toast('Switch on at least one way of signing.');
+    if (await run($('addTrust'), () => dev('dev-save-trust', { name: o.name, reviewMonths: Number(o.reviewMonths), sigTouch: o.sigTouch, sigScan: o.sigScan }), 'Trust added')) load();
   });
 
   $('trusts').addEventListener('click', async (e) => {
@@ -83,7 +87,9 @@
     if (op === 'edit-trust') {
       const t = D.trusts.find((x) => x.id === id);
       const o = await dialog({ title: 'Edit trust', fields: [...TRUST_FIELDS(t), { id: 'active', type: 'checkbox', label: 'Active (untick to suspend the whole trust)', value: t.active }], confirm: 'Save' });
-      if (!o) return; call = () => dev('dev-save-trust', { id, name: o.name, reviewMonths: Number(o.reviewMonths), active: o.active });
+      if (!o) return;
+      if (!o.sigTouch && !o.sigScan) return toast('Switch on at least one way of signing.');
+      call = () => dev('dev-save-trust', { id, name: o.name, reviewMonths: Number(o.reviewMonths), active: o.active, sigTouch: o.sigTouch, sigScan: o.sigScan });
     } else if (op === 'add-site') {
       const o = await dialog({ title: 'Add a site', fields: [{ id: 'name', label: 'Site name', required: true }], confirm: 'Add site' });
       if (!o) return; call = () => dev('dev-save-site', { trustId: id, name: o.name });
