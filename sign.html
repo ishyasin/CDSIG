@@ -14,6 +14,7 @@
   .phone-head .where { color: var(--on-navy); font-size: 15px; }
   main { max-width: 560px; padding: 20px 18px 40px; gap: 16px; }
   .sigbox canvas { height: 200px; }
+  .field input.locked { background: var(--bg); color: var(--muted); cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -29,8 +30,8 @@
   <div id="alert"></div>
   <form id="form" class="stack" style="gap:16px" novalidate hidden>
     <p class="muted small" id="intro"></p>
-    <label class="field">Full name<input id="fullName" autocomplete="name" maxlength="80" required></label>
-    <label class="field">NMC or HCPC PIN<input id="pin" class="serial" autocomplete="off" maxlength="12" required></label>
+    <label class="field">Full name<input id="fullName" autocomplete="name" maxlength="80" required><span class="hint-text" id="nameNote" hidden>Set by the person who invited you. If it's wrong, ask pharmacy governance to change it.</span></label>
+    <label class="field">Professional Registration Number<input id="pin" class="serial" autocomplete="off" maxlength="12" required></label>
     <label class="field">Job title and band<input id="jobTitle" maxlength="80" placeholder="e.g. Registered Nurse, Band 5" required></label>
     <div class="field"><span id="sigLbl">Signature</span>
       <div class="sigbox" id="sigBox"><canvas id="sigPad" aria-labelledby="sigLbl" role="img"></canvas><span class="hint">Sign with your finger, as you sign on CD orders</span></div>
@@ -39,7 +40,7 @@
     <label class="check box"><input type="checkbox" id="confirm"><span>I confirm these details are mine and this is the signature I will use to order controlled drugs for this ward.</span></label>
     <div id="formAlert"></div>
     <button class="btn btn-teal" type="submit" id="btn" style="min-height:54px;font-size:17px">Submit to pharmacy</button>
-    <p class="small muted">This link works once. After you submit, pharmacy checks your name and PIN before you are added. If you need to sign again, ask your ward manager to resend the link.</p>
+    <p class="small muted">This link works once. After you submit, pharmacy checks your name and Professional Registration Number before you are added. If you need to sign again, ask your ward manager to resend the link.</p>
   </form>
   <section class="card" id="done" hidden>
     <h2>Thank you</h2>
@@ -66,6 +67,7 @@
         $('intro').textContent = `Invite for ${l.email}.`;
       }
       $('fullName').value = l.fullName; $('pin').value = l.pin; $('jobTitle').value = l.jobTitle;
+      if (l.nameLocked) { $('fullName').readOnly = true; $('fullName').classList.add('locked'); $('nameNote').hidden = false; }
       $('form').hidden = false;
       pad = SigPad($('sigPad'), $('sigBox'));
       $('clearSig').addEventListener('click', () => pad.clear());
@@ -77,7 +79,7 @@
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if ($('fullName').value.trim().length < 2) return showAlert('formAlert', 'Enter your full name.');
-    if (!$('pin').value.trim()) return showAlert('formAlert', 'Enter your NMC or HCPC PIN.');
+    if (!$('pin').value.trim()) return showAlert('formAlert', 'Enter your Professional Registration Number.');
     if ($('jobTitle').value.trim().length < 2) return showAlert('formAlert', 'Enter your job title and band.');
     if (!pad || !pad.inked) return showAlert('formAlert', 'Add your signature in the box.');
     if (!$('confirm').checked) return showAlert('formAlert', 'Tick the box to confirm your details and signature.');
@@ -88,7 +90,7 @@
       });
       $('form').hidden = true;
       $('done').hidden = false;
-      $('doneMsg').textContent = `Your details have gone to pharmacy for ${out.wardName}. Once they have checked your name and PIN, you are on the list.`;
+      $('doneMsg').textContent = `Your details have gone to pharmacy for ${out.wardName}. Once they have checked your name and Professional Registration Number, you are on the list.`;
     } catch (err) {
       showAlert('formAlert', err.message);
       setBusy($('btn'), false);

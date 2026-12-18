@@ -9,6 +9,7 @@
   main { max-width: 760px; }
   .wardbox { background: var(--navy); color: #fff; border-radius: 16px; padding: 16px 20px; display: flex; flex-direction: column; gap: 2px; }
   .wardbox span { color: var(--on-navy); font-size: 14px; }
+  .field input.locked { background: var(--bg); color: var(--muted); cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -19,7 +20,7 @@
 <main>
   <div class="stack" style="gap:6px">
     <h1>Ward manager sign-up</h1>
-    <p class="muted">Set up your account, then add your own details and signature. Pharmacy governance checks your name and PIN before your account is switched on.</p>
+    <p class="muted">Set up your account, then add your own details and signature. Pharmacy governance checks your name and Professional Registration Number before your account is switched on.</p>
   </div>
   <div id="alert"></div>
 
@@ -41,6 +42,7 @@
         <label class="field">Last name<input id="lastName" autocomplete="family-name" maxlength="60" required></label>
       </div>
       <label class="field">Work email<input id="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <p class="small muted" id="lockNote" hidden>Your name and email were set by pharmacy governance in your invite. Ask them if anything needs changing.</p>
       <div class="grid-2">
         <label class="field">User ID<input id="userId" autocomplete="username" maxlength="32" required><span class="hint-text">3–32 letters, numbers, dot, dash or underscore. You sign in with this.</span></label>
         <label class="field">Passcode<input id="passcode" type="password" autocomplete="new-password" minlength="8" maxlength="72" required><span class="hint-text">At least 8 characters.</span></label>
@@ -51,7 +53,7 @@
       <h2 id="s3">3. Your signatory details</h2>
       <p class="muted small">You are added to your ward's CD signatory list with these details.</p>
       <div class="grid-2">
-        <label class="field">NMC or HCPC PIN<input id="pin" class="serial" autocomplete="off" maxlength="12" required></label>
+        <label class="field">Professional Registration Number<input id="pin" class="serial" autocomplete="off" maxlength="12" required></label>
         <label class="field">Job title and band<input id="jobTitle" maxlength="80" placeholder="e.g. Ward Sister, Band 7" required></label>
       </div>
       <div class="field"><span id="sigLbl">Signature</span>
@@ -88,8 +90,13 @@
     try {
       invite = await publicApi('check-manager-invite', { token: TOKEN });
       $('inviteInfo').hidden = false;
-      $('inviteInfo').innerHTML = `<div class="wardbox"><b>${esc(invite.wardName)}</b><span>${esc(invite.siteName)} · ${esc(invite.trustName)}</span><span>Invite for ${esc(invite.email)}</span></div>`;
-      $('email').value = invite.email; $('email').readOnly = true;
+      $('inviteInfo').innerHTML = `<div class="wardbox"><b>${esc(invite.wardName)}</b><span>${esc(invite.siteName)} · ${esc(invite.trustName)}</span><span>Invite for ${esc([invite.firstName, invite.lastName].filter(Boolean).join(' ') || invite.email)} · ${esc(invite.email)}</span></div>`;
+      // Set by pharmacy governance in the invite; they can't be changed here.
+      for (const [id, v] of [['firstName', invite.firstName], ['lastName', invite.lastName], ['email', invite.email]]) {
+        if (!v) continue;
+        $(id).value = v; $(id).readOnly = true; $(id).classList.add('locked');
+      }
+      $('lockNote').hidden = false;
     } catch (err) { showAlert('alert', err.message); }
   })();
 
@@ -127,8 +134,8 @@
       document.querySelector('section.card').hidden = true;
       $('done').hidden = false;
       $('doneMsg').textContent = out.needsVerify
-        ? `We have emailed a link to ${out.email}. Verify your email, then pharmacy governance will check your name and PIN. You can sign in with User ID ${out.userId} once they have.`
-        : `Pharmacy governance will now check your name and PIN. You can sign in with User ID ${out.userId} once they have.`;
+        ? `We have emailed a link to ${out.email}. Verify your email, then pharmacy governance will check your name and Professional Registration Number. You can sign in with User ID ${out.userId} once they have.`
+        : `Pharmacy governance will now check your name and Professional Registration Number. You can sign in with User ID ${out.userId} once they have.`;
       $('done').focus();
     } catch (err) {
       showAlert('formAlert', err.message);

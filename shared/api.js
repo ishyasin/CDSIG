@@ -1,6 +1,6 @@
 // Signatory Manager by ED&G™ — shared client code
 
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.4.0';
 
 const SUPABASE_URL = 'https://cphiajzdvmykuiphguib.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_DfnjpPZpXhnneeQ4E9H2tQ_iCDxSX32';
@@ -129,7 +129,7 @@ async function signIn(userId, passcode) {
       err.unverified = true;
       throw err;
     }
-    if (!me.approved) { await sb.auth.signOut(); throw new Error('Your account is waiting for pharmacy governance to check your name and PIN. You can sign in once they have.'); }
+    if (!me.approved) { await sb.auth.signOut(); throw new Error('Your account is waiting for pharmacy governance to check your name and Professional Registration Number. You can sign in once they have.'); }
     if (!me.trust || !me.trust.active) { await sb.auth.signOut(); throw new Error('Your trust is not active at the moment. Contact pharmacy governance.'); }
   }
   return me;
@@ -167,7 +167,7 @@ async function requirePage(roles) {
   }
   if (!allowed.includes(me.role)) { location.replace(landingPage(me)); return new Promise(() => {}); }
   renderChrome(me);
-  if (me.mustResetPassword) openPasscodeChange();
+  if (me.mustResetPassword) openPasscodeChange(me, true);
   return me;
 }
 
@@ -208,9 +208,11 @@ function renderChrome(me) {
       <div class="topbar-right">
         ${me.trust && me.role !== 'developer' ? `<span class="topbar-trust">${esc(me.trust.name)}</span>` : ''}
         <span class="topbar-user"><span class="avatar" aria-hidden="true">${esc(initials(me))}</span><span>${esc(me.fullName)}<small>${esc(ROLE_LABEL[me.role] || '')}</small></span></span>
+        <button type="button" class="link-light" id="passBtn">Change passcode</button>
         <button type="button" class="link-light" id="signOutBtn">Sign out</button>
       </div></div>`;
     $('signOutBtn').addEventListener('click', signOut);
+    $('passBtn').addEventListener('click', () => openPasscodeChange(me));
   }
   renderFooter();
 }
@@ -223,31 +225,51 @@ function renderFooter() {
   }
 }
 
-// ── Forced passcode change after a reset by governance ──────────────────────
-function openPasscodeChange() {
+// ── Changing your own passcode ──────────────────────────────────────────────
+// forced: after governance or the developer has set a temporary passcode, the
+// person must choose their own before carrying on, so there is no Cancel.
+function openPasscodeChange(me, forced = false) {
+  if (document.getElementById('pcForm')) return;
   const wrap = document.createElement('div');
   wrap.className = 'modal-overlay open';
   wrap.innerHTML = `
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pcTitle">
-      <h2 id="pcTitle">Choose a new passcode</h2>
-      <p class="muted">Your passcode was set for you. Choose your own to carry on.</p>
+      <h2 id="pcTitle">${forced ? 'Choose a new passcode' : 'Change your passcode'}</h2>
+      <p class="muted">${forced ? 'Your passcode was set for you. Choose your own to carry on.' : 'Enter your current passcode, then choose a new one.'}</p>
       <div id="pcAlert"></div>
-      <form id="pcForm" class="stack">
-        <label class="field">New passcode<input type="password" id="pc1" minlength="8" maxlength="72" required autocomplete="new-password"></label>
-        <label class="field">Confirm new passcode<input type="password" id="pc2" minlength="8" maxlength="72" required autocomplete="new-password"></label>
-        <button class="btn btn-primary" type="submit">Save passcode</button>
+      <form id="pcForm" class="stack" novalidate>
+        ${forced ? '' : '<label class="field">Current passcode<input type="password" id="pc0" maxlength="72" autocomplete="current-password"></label>'}
+        <label class="field">New passcode<input type="password" id="pc1" minlength="8" maxlength="72" autocomplete="new-password"><span class="hint-text">At least 8 characters.</span></label>
+        <label class="field">Confirm new passcode<input type="password" id="pc2" minlength="8" maxlength="72" autocomplete="new-password"></label>
+        <div class="row-btns">${forced ? '' : '<button type="button" class="btn btn-secondary" id="pcCancel">Cancel</button>'}<button class="btn btn-primary" type="submit" id="pcSave">Save passcode</button></div>
       </form>
     </div>`;
   document.body.appendChild(wrap);
+  (wrap.querySelector('#pc0') || wrap.querySelector('#pc1')).focus();
+  wrap.querySelector('#pcCancel')?.addEventListener('click', () => wrap.remove());
   $('pcForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const a = $('pc1').value, b = $('pc2').value;
-    if (a.length < 8) return showAlert('pcAlert', 'Passcode must be at least 8 characters.');
-    if (a !== b) return showAlert('pcAlert', "The passcodes don't match.");
-    const { error } = await sb.auth.updateUser({ password: a });
-    if (error) return showAlert('pcAlert', 'Could not save the passcode. Try a different one.');
-    await sb.rpc('clear_must_reset');
-    wrap.remove();
+    if (!forced && !$('pc0').value) return showAlert('pcAlert', 'Enter your current passcode.');
+    if (a.length < 8) return showAlert('pcAlert', 'New passcode must be at least 8 characters.');
+    if (a !== b) return showAlert('pcAlert', "The new passcodes don't match.");
+    if (!forced && a === $('pc0').value) return showAlert('pcAlert', 'Choose a passcode different from your current one.');
+    setBusy($('pcSave'), true, 'Saving…');
+    try {
+      if (!forced) {
+        // Checks the current passcode by signing in again with it.
+        const { error } = await sb.auth.signInWithPassword({ email: loginEmailFor(me.userId), password: $('pc0').value });
+        if (error) throw new Error('Your current passcode is not right.');
+      }
+      const { error } = await sb.auth.updateUser({ password: a });
+      if (error) throw new Error(/different|same/i.test(error.message) ? 'Choose a passcode different from your current one.' : 'Could not save the passcode. Try a different one.');
+      if (forced) await sb.rpc('clear_must_reset');
+      wrap.remove();
+      toast('Passcode changed');
+    } catch (err) {
+      showAlert('pcAlert', err.message);
+      setBusy($('pcSave'), false);
+    }
   });
 }
 
@@ -261,7 +283,7 @@ function dialog({ title, intro = '', fields = [], confirm = 'Confirm', danger = 
     const fieldHtml = fields.map((f) => {
       if (f.type === 'checkbox') return `<label class="check"><input type="checkbox" id="dlg_${f.id}" ${f.value ? 'checked' : ''}><span>${f.label}</span></label>`;
       if (f.type === 'select') return `<label class="field">${esc(f.label)}<select id="dlg_${f.id}">${f.options.map((o) => `<option value="${esc(o.value)}" ${o.value === f.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`;
-      if (f.type === 'checks') return `<fieldset class="checks"><legend>${esc(f.label)}</legend>${f.options.map((o) => `<label class="check"><input type="checkbox" name="dlg_${f.id}" value="${esc(o.value)}" ${(f.value || []).includes(o.value) ? 'checked' : ''}><span>${esc(o.label)}</span></label>`).join('')}</fieldset>`;
+      if (f.type === 'checks') return `<fieldset class="checks"><legend>${esc(f.label)}</legend>${f.options.map((o) => `<label class="check"><input type="checkbox" name="dlg_${f.id}" value="${esc(o.value)}" ${(f.value || []).includes(o.value) ? 'checked' : ''}><span>${esc(o.label)}</span></label>`).join('')}<p class="small faint" data-none="${f.id}" hidden>No wards at this site.</p></fieldset>`;
       if (f.type === 'textarea') return `<label class="field">${esc(f.label)}<textarea id="dlg_${f.id}" rows="3" maxlength="200">${esc(f.value || '')}</textarea></label>`;
       return `<label class="field">${esc(f.label)}<input id="dlg_${f.id}" type="${f.type || 'text'}" value="${esc(f.value || '')}" ${f.autocomplete ? `autocomplete="${f.autocomplete}"` : ''}>${f.hint ? `<span class="hint-text">${esc(f.hint)}</span>` : ''}</label>`;
     }).join('');
@@ -275,6 +297,30 @@ function dialog({ title, intro = '', fields = [], confirm = 'Confirm', danger = 
     // Closes only with its own buttons: clicking outside or pressing Escape does nothing.
     const close = (v) => { wrap.remove(); resolve(v); };
     wrap.querySelector('#dlgCancel')?.addEventListener('click', () => close(null));
+    // A field with filters: '<id>' narrows another field's options to those whose group matches its value
+    // (e.g. pick a site, then see only that site's wards). Ticks on hidden options are kept.
+    for (const f of fields.filter((x) => x.filters)) {
+      const src = $(`dlg_${f.id}`), target = fields.find((x) => x.id === f.filters);
+      const apply = () => {
+        const g = src.value;
+        if (target.type === 'select') {
+          const sel = $(`dlg_${target.id}`), keep = sel.value;
+          const opts = target.options.filter((o) => o.group === g);
+          sel.innerHTML = opts.length ? opts.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('') : '<option value="">No wards at this site</option>';
+          if (opts.some((o) => o.value === keep)) sel.value = keep;
+        } else {
+          let shown = 0;
+          wrap.querySelectorAll(`input[name=dlg_${target.id}]`).forEach((inp) => {
+            const o = target.options.find((x) => x.value === inp.value);
+            const on = o.group === g; inp.closest('label').hidden = !on; if (on) shown++;
+          });
+          const none = wrap.querySelector(`[data-none="${target.id}"]`);
+          if (none) none.hidden = shown > 0;
+        }
+      };
+      src.addEventListener('change', apply);
+      apply();
+    }
     (wrap.querySelector('input,select,textarea,button[type=submit]')).focus();
     wrap.querySelector('#dlgForm').addEventListener('submit', (e) => {
       e.preventDefault();

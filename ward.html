@@ -28,8 +28,9 @@
     <aside class="side">
       <section class="card" aria-labelledby="invH">
         <h2 id="invH">Invite a signatory</h2>
-        <p class="small muted">They get a one-time link by email to add their details and sign. If they are already a signatory on another ward, they are added straight away and pharmacy verifies them for this ward.</p>
+        <p class="small muted">They get a one-time link by email to add their Professional Registration Number, job title and signature. They can't change the name you enter; only pharmacy governance can. If they are already a signatory on another ward, they are added straight away and pharmacy verifies them for this ward.</p>
         <form id="invForm" class="stack" novalidate>
+          <label class="field">Full name<input id="invName" autocomplete="off" maxlength="80" required></label>
           <label class="field">Work email<input id="invEmail" type="email" autocomplete="off" maxlength="254" placeholder="name@nhs.net" required></label>
           <button class="btn btn-teal" type="submit" id="invBtn">Send invite</button>
         </form>
@@ -143,13 +144,14 @@
 
   $('invForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const email = $('invEmail').value.trim();
+    const fullName = $('invName').value.trim(), email = $('invEmail').value.trim();
+    if (fullName.length < 2) return toast('Enter their full name.');
     if (!email) return toast('Enter a work email.');
     setBusy($('invBtn'), true, 'Sending…');
     try {
-      const out = await api('invite', { wardId, email });
-      $('invEmail').value = '';
-      toast(out.existing ? `${out.name} added. Pharmacy will verify them for this ward.` : `Invite sent to ${email}`);
+      const out = await api('invite', { wardId, fullName, email });
+      $('invEmail').value = ''; $('invName').value = '';
+      toast(out.nameKept ? `Already on record as ${out.name}. Only pharmacy governance can change the name.` : out.existing ? `${out.name} added. Pharmacy will verify them for this ward.` : `Invite sent to ${email}`);
       load();
     } catch (err) { toast(err.message); }
     setBusy($('invBtn'), false);

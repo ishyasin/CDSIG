@@ -31,7 +31,7 @@
     </section>
     <div class="retention" data-gov>
       <div class="stack" style="gap:4px;flex:1 1 480px"><strong>Record retention</strong>
-        <p>Removed and rejected signatories are kept for <span data-keep></span> years from the date they came off the list, with name, PIN, signature and who actioned it, then permanently erased. Each one shows its erase date under Removed records.</p></div>
+        <p>Removed and rejected signatories are kept for <span data-keep></span> years from the date they came off the list, with name, Professional Registration Number, signature and who actioned it, then permanently erased. Each one shows its erase date under Removed records.</p></div>
       <button class="btn btn-teal" type="button" data-goto="removed">Open removed records</button>
     </div>
   </section>
@@ -47,13 +47,13 @@
     </section>
     <section class="card" id="wInvite" data-approver>
       <h2 style="font-size:17px">Add someone to this ward</h2>
-      <form id="wInvForm" class="filters" novalidate><label class="field">Work email<input id="wInvEmail" type="email" placeholder="name@nhs.net"></label><button class="btn btn-teal" id="wInvBtn" type="submit">Send invite</button></form>
+      <form id="wInvForm" class="filters" novalidate><label class="field">Full name<input id="wInvName" maxlength="80" autocomplete="off"></label><label class="field">Work email<input id="wInvEmail" type="email" placeholder="name@nhs.net"></label><button class="btn btn-teal" id="wInvBtn" type="submit">Send invite</button></form>
     </section>
   </section>
 
   <!-- Verification queue -->
   <section class="panel stack" style="gap:20px" id="p-queue" hidden>
-    <div class="title"><h1>Verification queue</h1><p class="muted">New signatories who have completed their link. Check the name and PIN on the professional register, then confirm.</p></div>
+    <div class="title"><h1>Verification queue</h1><p class="muted">New signatories who have completed their link. Check the name and Professional Registration Number on the professional register, then confirm.</p></div>
     <div id="queue" class="stack" style="gap:18px"><div class="empty">Loading…</div></div>
   </section>
 
@@ -65,8 +65,8 @@
 
   <!-- Search -->
   <section class="panel stack" style="gap:20px" id="p-search" hidden>
-    <div class="title"><h1>Find a signatory</h1><p class="muted">Search by name, email or PIN to check a signature on a CD order.</p></div>
-    <form id="sForm" class="filters" novalidate><label class="field">Name, email or PIN<input id="sQ" type="search" autocomplete="off"></label><button class="btn btn-primary" type="submit" id="sBtn">Search</button></form>
+    <div class="title"><h1>Find a signatory</h1><p class="muted">Search by name, email or Professional Registration Number to check a signature on a CD order.</p></div>
+    <form id="sForm" class="filters" novalidate><label class="field">Name, email or Professional Registration Number<input id="sQ" type="search" autocomplete="off"></label><button class="btn btn-primary" type="submit" id="sBtn">Search</button></form>
     <div id="sOut" class="stack" style="gap:18px"></div>
   </section>
 
@@ -198,7 +198,7 @@
         if (GOV && r.status === 'suspended') acts.push(`<button class="btn btn-secondary btn-sm" data-act="reinstate-row" data-id="${r.id}">Reinstate</button>`);
         if (APPROVER && ['invited', 'pending', 'verified', 'suspended'].includes(r.status) && !r.trustSuspended) acts.push(`<button class="linkbtn" data-act="resend" data-id="${r.id}">${r.status === 'invited' ? 'Resend link' : 'Ask to sign again'}</button>`);
         if (GOV) acts.push(`<button class="linkbtn danger" data-act="remove-row" data-id="${r.id}">Delete from ward</button>`);
-        return `<tr><th scope="row">${esc(r.fullName || r.email)}<span class="sub">${r.pin ? `PIN ${esc(r.pin)}` : esc(r.email)}</span></th>
+        return `<tr><th scope="row">${esc(r.fullName || r.email)}<span class="sub">${r.pin ? `Professional Registration Number: ${esc(r.pin)}` : esc(r.email)}</span></th>
           <td data-l="Job title / band">${esc(r.jobTitle || '—')}</td>
           <td data-l="Signature">${r.signature ? sigImg(r.signature, r.fullName, 'sig-img small') : '<span class="faint">Not signed yet</span>'}</td>
           <td data-l="Status">${statusPill(r)}${r.trustSuspended ? `<span class="sub">Suspended trust-wide ${fmtDate(r.trustSuspendedAt)}</span>` : ''}${r.status === 'verified' ? `<span class="sub">Verified ${fmtDate(r.verifiedAt)} by ${esc(r.verifiedBy || '')}</span>` : ''}</td>
@@ -227,8 +227,10 @@
   });
   $('wInvForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const email = $('wInvEmail').value.trim(); if (!email) return toast('Enter a work email.');
-    if (await run($('wInvBtn'), () => api('invite', { wardId, email }), 'Added')) { $('wInvEmail').value = ''; loaders.ward(); }
+    const fullName = $('wInvName').value.trim(), email = $('wInvEmail').value.trim();
+    if (fullName.length < 2) return toast('Enter their full name.');
+    if (!email) return toast('Enter a work email.');
+    if (await run($('wInvBtn'), () => api('invite', { wardId, fullName, email }), 'Added')) { $('wInvEmail').value = ''; $('wInvName').value = ''; loaders.ward(); }
   });
 
   // ── Verification queue ──
@@ -242,7 +244,7 @@
           ${r.managerSignup ? '<span class="pill pill-navy">Ward manager sign-up</span>' : ''}
           ${r.otherWards.length ? `<span class="pill pill-amber">Already verified on ${esc(r.otherWards.join(', '))}</span>` : '<span class="pill pill-teal">New</span>'}</div>
         <div class="kvs">
-          <div><span>NMC / HCPC PIN</span><b class="mono-pin">${esc(r.pin)}</b></div>
+          <div><span>Professional Registration Number</span><b class="mono-pin">${esc(r.pin)}</b></div>
           <div><span>Job title / band</span><b>${esc(r.jobTitle)}</b></div>
           <div><span>Ward</span><b>${esc(r.wardName)}, ${esc(r.siteName)}</b></div>
           <div><span>Added by</span><b>${esc(r.invitedBy || '—')}</b></div>
@@ -253,7 +255,7 @@
       <div class="sig">
         <span class="kvs"><span>Signature</span></span>
         ${sigImg(r.signature, r.fullName, 'sig-img big')}
-        <label class="check box"><input type="checkbox" data-pin="${r.id}"><span>I have checked this name and PIN on the <a href="https://www.nmc.org.uk/registration/search-the-register/" target="_blank" rel="noopener">NMC register</a> (or <a href="https://www.hcpc-uk.org/check-the-register/" target="_blank" rel="noopener">HCPC register</a>) and they match.</span></label>
+        <label class="check box"><input type="checkbox" data-pin="${r.id}"><span>I have checked this name and Professional Registration Number on the <a href="https://www.nmc.org.uk/registration/search-the-register/" target="_blank" rel="noopener">NMC register</a> (or <a href="https://www.hcpc-uk.org/check-the-register/" target="_blank" rel="noopener">HCPC register</a>) and they match.</span></label>
         <div class="actions"><button class="btn btn-green" data-verify="${r.id}">Confirm and verify</button><button class="btn btn-secondary" style="color:var(--red);border-color:var(--red)" data-reject="${r.id}">Reject with reason</button></div>
       </div></article>`).join('') : '<section class="card"><div class="empty">Nothing waiting. New signatories appear here once they have completed their link.</div></section>';
   };
@@ -261,7 +263,7 @@
     const v = e.target.closest('[data-verify]'), x = e.target.closest('[data-reject]');
     if (v) {
       const box = document.querySelector(`[data-pin="${v.dataset.verify}"]`);
-      if (!box.checked) return toast('Tick the box once you have checked the name and PIN.');
+      if (!box.checked) return toast('Tick the box once you have checked the name and Professional Registration Number.');
       if (await run(v, () => api('verify', { rowId: v.dataset.verify, pinChecked: true }), 'Verified')) loaders.queue();
     } else if (x) {
       const o = await dialog({ title: 'Reject this signatory', intro: `They are not added to the list. The record is kept for ${KEEP_YEARS} years.`, fields: [{ id: 'reason', type: 'textarea', label: 'Reason', required: true }], confirm: 'Reject', danger: true });
@@ -302,19 +304,24 @@
     $('sOut').innerHTML = people.length ? people.map((p) => `<article class="item">
       <div class="who">
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h2 style="margin:0">${esc(p.fullName || p.email)}</h2>${p.trustSuspended ? '<span class="pill pill-red">Not authorised to order CDs</span>' : ''}</div>
-        <div class="kvs"><div><span>PIN</span><b class="mono-pin">${esc(p.pin || '—')}</b></div><div><span>Job title / band</span><b>${esc(p.jobTitle || '—')}</b></div><div><span>Email</span><b>${esc(p.email)}</b></div><div><span>Signed</span><b>${fmtDate(p.signedAt)}</b></div></div>
+        <div class="kvs"><div><span>Professional Registration Number</span><b class="mono-pin">${esc(p.pin || '—')}</b></div><div><span>Job title / band</span><b>${esc(p.jobTitle || '—')}</b></div><div><span>Email</span><b>${esc(p.email)}</b></div><div><span>Signed</span><b>${fmtDate(p.signedAt)}</b></div></div>
         ${p.trustSuspended ? `<p class="small" style="color:var(--red)">Suspended across the trust on ${fmtDate(p.suspendedAt)} by ${esc(p.suspendedBy || '')}${p.suspendReason ? `: ${esc(p.suspendReason)}` : ''}</p>` : ''}
         <table class="t"><thead><tr><th scope="col" style="width:50%">Ward</th><th scope="col" style="width:50%">Status</th></tr></thead><tbody>${p.wards.length ? p.wards.map((w) => `<tr><td>${esc(w.wardName)}<span class="sub">${esc(w.siteName)}</span></td><td>${statusPill(w)}</td></tr>`).join('') : '<tr><td>Not on any ward</td><td><br></td></tr>'}</tbody></table>
       </div>
       <div class="sig"><span class="kvs"><span>Signature</span></span>${sigImg(p.signature, p.fullName, 'sig-img big')}
-        ${GOV ? `<div class="actions">${p.trustSuspended ? `<button class="btn btn-secondary" data-person="reinstate-person" data-id="${p.id}">Reinstate across the trust</button>` : `<button class="btn btn-danger" data-person="suspend-person" data-id="${p.id}">Suspend across the trust</button>`}<button class="btn btn-secondary" style="color:var(--red);border-color:var(--red)" data-person="remove-person" data-id="${p.id}">Delete from every ward</button></div>` : ''}
+        ${GOV ? `<div class="actions"><button class="btn btn-secondary" data-person="edit-person" data-id="${p.id}">Edit name or email</button>${p.trustSuspended ? `<button class="btn btn-secondary" data-person="reinstate-person" data-id="${p.id}">Reinstate across the trust</button>` : `<button class="btn btn-danger" data-person="suspend-person" data-id="${p.id}">Suspend across the trust</button>`}<button class="btn btn-secondary" style="color:var(--red);border-color:var(--red)" data-person="remove-person" data-id="${p.id}">Delete from every ward</button></div>` : ''}
       </div></article>`).join('') : '<section class="card"><div class="empty">No one found.</div></section>';
   }
   $('sOut').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-person]'); if (!b) return;
     const p = people.find((x) => x.id === b.dataset.id);
     const act = b.dataset.person, body = { signatoryId: p.id };
-    if (act === 'suspend-person') {
+    if (act === 'edit-person') {
+      const o = await dialog({ title: 'Edit name or email', intro: 'Only pharmacy governance can change these. The change applies on every ward they are on.', fields: [
+        { id: 'fullName', label: 'Full name', value: p.fullName || '', required: true },
+        { id: 'email', label: 'Work email', type: 'email', value: p.email, required: true }], confirm: 'Save' });
+      if (!o) return; Object.assign(body, o);
+    } else if (act === 'suspend-person') {
       const o = await dialog({ title: `Suspend ${p.fullName || p.email} across the trust`, intro: 'They show as not authorised to order CDs on every ward, and cannot be added to new wards, until reinstated.', fields: [{ id: 'reason', type: 'textarea', label: 'Reason', required: true }], confirm: 'Suspend', danger: true });
       if (!o) return; body.reason = o.reason;
     } else if (act === 'remove-person') {
@@ -339,6 +346,7 @@
         const acts = own || lockGov ? '<span class="faint">—</span>' : `<div class="actions">
           ${a.role === 'ward_manager' ? `<button class="btn btn-secondary btn-sm" data-acc="wards" data-id="${a.id}">Wards</button>` : ''}
           ${['dispensary_manager', 'dispensary_readonly'].includes(a.role) ? `<button class="btn btn-secondary btn-sm" data-acc="sites" data-id="${a.id}">Sites</button>` : ''}
+          <button class="btn btn-secondary btn-sm" data-acc="edit" data-id="${a.id}">Edit details</button>
           <button class="btn btn-secondary btn-sm" data-acc="${a.active ? 'suspend' : 'reactivate'}" data-id="${a.id}">${a.active ? 'Suspend' : 'Reactivate'}</button>
           <button class="linkbtn" data-acc="reset" data-id="${a.id}">Set passcode</button>
           <button class="linkbtn danger" data-acc="delete" data-id="${a.id}">Delete</button></div>`;
@@ -350,11 +358,20 @@
     const a = accounts.find((x) => x.id === b.dataset.id), name = `${a.first_name} ${a.last_name}`;
     const op = b.dataset.acc;
     let call;
-    if (op === 'sites') {
+    if (op === 'edit') {
+      const o = await dialog({ title: `Edit ${name}`, intro: a.role === 'ward_manager' ? 'Their entry on the signatory list is updated to match.' : '', fields: [
+        { id: 'firstName', label: 'First name', value: a.first_name, required: true }, { id: 'lastName', label: 'Last name', value: a.last_name, required: true },
+        { id: 'email', label: 'Work email', type: 'email', value: a.email || '', required: true }], confirm: 'Save' });
+      if (!o) return; call = () => api('edit-account', { id: a.id, ...o });
+    } else if (op === 'sites') {
       const o = await dialog({ title: `Sites for ${name}`, fields: [{ id: 'siteIds', type: 'checks', label: 'Sites they can see', options: structure.sites.map((s) => ({ value: s.id, label: s.name })), value: a.siteIds, required: true, requiredMsg: 'Choose at least one site.' }], confirm: 'Save' });
       if (!o) return; call = () => api('set-sites', { id: a.id, siteIds: o.siteIds });
     } else if (op === 'wards') {
-      const o = await dialog({ title: `Wards managed by ${name}`, intro: 'They can switch between these wards from a drop-down.', fields: [{ id: 'wardIds', type: 'checks', label: 'Wards', options: structure.wards.filter((w) => w.active).map((w) => ({ value: w.id, label: `${w.name} (${structure.sites.find((s) => s.id === w.site_id)?.name || ''})` })), value: a.wardIds, required: true, requiredMsg: 'Choose at least one ward.' }], confirm: 'Save' });
+      const sites = structure.sites.filter((s) => s.active);
+      const firstSite = structure.wards.find((w) => a.wardIds.includes(w.id))?.site_id || sites[0]?.id;
+      const o = await dialog({ title: `Wards managed by ${name}`, intro: 'Choose a site, then tick their wards. They can switch between their wards from a drop-down. Ticks at other sites are kept.', fields: [
+        { id: 'site', type: 'select', label: 'Site', options: sites.map((s) => ({ value: s.id, label: s.name })), value: firstSite, filters: 'wardIds' },
+        { id: 'wardIds', type: 'checks', label: 'Wards', options: structure.wards.filter((w) => w.active).map((w) => ({ value: w.id, label: w.name, group: w.site_id })), value: a.wardIds, required: true, requiredMsg: 'Choose at least one ward.' }], confirm: 'Save' });
       if (!o) return; call = () => api('set-wards', { id: a.id, wardIds: o.wardIds });
     } else if (op === 'suspend' || op === 'reactivate') {
       if (op === 'suspend' && !(await dialog({ title: `Suspend ${name}?`, intro: 'They cannot sign in until reactivated.', confirm: 'Suspend', danger: true }))) return;
@@ -382,12 +399,18 @@
   });
   $('newMgr')?.addEventListener('click', async () => {
     if (!structure.wards.length) await loadStructure();
-    const o = await dialog({ title: 'Invite a ward manager', intro: 'They get an email link to set up their account and sign. Give them the ward code too. You then check their name and PIN in the verification queue.', fields: [
-      { id: 'wardId', type: 'select', label: 'Ward', options: structure.wards.filter((w) => w.active).map((w) => ({ value: w.id, label: `${w.name} (${structure.sites.find((s) => s.id === w.site_id)?.name || ''}) · code ${w.code}` })) },
+    const sites = structure.sites.filter((s) => s.active);
+    if (!sites.length) return toast('There are no sites yet.');
+    const o = await dialog({ title: 'Invite a ward manager', intro: 'Choose the site, then the ward, and enter their name and work email. They cannot change these when signing up; you can edit them later under Accounts. Give them the ward code too. You then check their name and Professional Registration Number in the verification queue.', fields: [
+      { id: 'site', type: 'select', label: 'Site', options: sites.map((s) => ({ value: s.id, label: s.name })), value: sites[0].id, filters: 'wardId' },
+      { id: 'wardId', type: 'select', label: 'Ward', options: structure.wards.filter((w) => w.active).map((w) => ({ value: w.id, label: `${w.name} · code ${w.code}`, group: w.site_id })) },
+      { id: 'firstName', label: 'First name', required: true },
+      { id: 'lastName', label: 'Last name', required: true },
       { id: 'email', label: 'Their work email', type: 'email', required: true },
     ], confirm: 'Send invite' });
     if (!o) return;
-    await run($('newMgr'), () => api('invite-manager', o), `Invite sent to ${o.email}`);
+    if (!o.wardId) return toast('Choose a ward.');
+    await run($('newMgr'), () => api('invite-manager', { wardId: o.wardId, firstName: o.firstName, lastName: o.lastName, email: o.email }), `Invite sent to ${o.email}`);
   });
 
   // ── Removed records ──
@@ -395,7 +418,7 @@
     let items;
     try { ({ items } = await api('removed-list')); } catch (err) { $('removed').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
     $('removed').innerHTML = items.length ? `<table class="t stack"><thead><tr><th scope="col" style="width:20%">Name</th><th scope="col" style="width:16%">Ward</th><th scope="col" style="width:18%">Signature</th><th scope="col" style="width:22%">Came off the list</th><th scope="col" style="width:12%">Erased on</th><th scope="col" style="width:12%">Status</th></tr></thead><tbody>
-      ${items.map((r) => `<tr><th scope="row">${esc(r.fullName || r.email)}<span class="sub">${r.pin ? `PIN ${esc(r.pin)}` : esc(r.email || '')}</span></th><td data-l="Ward">${esc(r.wardName)}<span class="sub">${esc(r.siteName)}</span></td>
+      ${items.map((r) => `<tr><th scope="row">${esc(r.fullName || r.email)}<span class="sub">${r.pin ? `Professional Registration Number: ${esc(r.pin)}` : esc(r.email || '')}</span></th><td data-l="Ward">${esc(r.wardName)}<span class="sub">${esc(r.siteName)}</span></td>
         <td data-l="Signature">${r.signature ? sigImg(r.signature, r.fullName, 'sig-img small') : '—'}</td>
         <td data-l="Came off the list">${fmtDate(r.endedAt)} by ${esc(r.endedBy || '')}<span class="sub">${esc(r.endReason || '')}</span></td>
         <td data-l="Erased on"><b>${fmtDate(r.eraseAfter)}</b></td><td data-l="Status">${r.status === 'rejected' ? '<span class="pill pill-amber">Rejected</span>' : '<span class="pill pill-navy">Removed</span>'}</td></tr>`).join('')}</tbody></table>`

@@ -34,7 +34,7 @@ history.replaceState(null, '', location.pathname);
     const out = await publicApi('verify', { token: TOKEN });
     showAlert('alert', out.approved
       ? `Email verified. You can now sign in${out.userId ? ` with User ID ${out.userId}` : ''}.`
-      : 'Email verified. Pharmacy governance will now check your name and PIN. You can sign in once they have.', 'success');
+      : 'Email verified. Pharmacy governance will now check your name and Professional Registration Number. You can sign in once they have.', 'success');
   } catch (err) { showAlert('alert', err.message); }
 })();
 </script>
