@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verify your email · Signatory Manager by ED&amp;G™</title>
+<link rel="stylesheet" href="shared/theme.css">
+</head>
+<body class="auth h3d">
+<canvas id="scene" aria-hidden="true"></canvas>
+<div class="h3d-wrap">
+  <section class="h3d-left" aria-label="About Signatory Manager">
+    <div class="h3d-brand">
+      <span class="edg-mark edg-lg" aria-hidden="true">ED<i>&amp;</i>G<sup>™</sup></span>
+      <div><b>Signatory Manager</b><small>by ED&amp;G™ · Evolve Digital and Governance</small></div>
+    </div>
+    <div class="h3d-lead"><h1>Every signatory, verified and traceable.</h1></div>
+    <div class="h3d-feats">
+      <div class="h3d-feat"><span>WARDS</span><b>Signatory lists</b></div>
+      <div class="h3d-feat"><span>PHARMACY</span><b>Name and PIN checks</b></div>
+      <div class="h3d-feat"><span>DISPENSARY</span><b>Signature look-up</b></div>
+    </div>
+  </section>
+  <section class="h3d-card" aria-labelledby="h">
+    <div class="stack" style="gap:8px"><h2 id="h">Verify your email</h2><div class="rule3"><i></i><i></i><i></i></div></div>
+    <div id="alert"><div class="alert alert-info" role="status">Checking your link…</div></div>
+    <p class="small" style="text-align:center" id="links"><a href="index.html">Go to sign in</a></p>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="shared/api.js"></script>
+<script type="module" src="shared/scene.js"></script>
+<script>
+const TOKEN = location.hash.slice(1);
+history.replaceState(null, '', location.pathname);
+(async () => {
+  try {
+    const out = await publicApi('verify', { token: TOKEN });
+    showAlert('alert', out.approved
+      ? `Email verified. You can now sign in${out.userId ? ` with User ID ${out.userId}` : ''}.`
+      : 'Email verified. Pharmacy governance will now check your name and PIN. You can sign in once they have.', 'success');
+  } catch (err) { showAlert('alert', err.message); }
+})();
+</script>
+</body>
+</html>

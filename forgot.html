@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forgotten passcode · Signatory Manager by ED&amp;G™</title>
+<link rel="stylesheet" href="shared/theme.css">
+</head>
+<body class="auth h3d">
+<canvas id="scene" aria-hidden="true"></canvas>
+<div class="h3d-wrap">
+  <section class="h3d-left" aria-label="About Signatory Manager">
+    <div class="h3d-brand">
+      <span class="edg-mark edg-lg" aria-hidden="true">ED<i>&amp;</i>G<sup>™</sup></span>
+      <div><b>Signatory Manager</b><small>by ED&amp;G™ · Evolve Digital and Governance</small></div>
+    </div>
+    <div class="h3d-lead"><h1>Governance at your fingertips.</h1></div>
+    <div class="h3d-feats">
+      <div class="h3d-feat"><span>WARDS</span><b>Signatory lists</b></div>
+      <div class="h3d-feat"><span>PHARMACY</span><b>Name and PIN checks</b></div>
+      <div class="h3d-feat"><span>DISPENSARY</span><b>Signature look-up</b></div>
+    </div>
+  </section>
+  <section class="h3d-card" aria-labelledby="h">
+    <div class="stack" style="gap:8px"><h2 id="h">Forgotten passcode</h2><div class="rule3"><i></i><i></i><i></i></div></div>
+    <p class="muted">Enter your User ID or the work email on your account. We'll email you a link to choose a new passcode.</p>
+    <div id="alert"></div>
+    <form id="form" class="stack" style="gap:18px" novalidate>
+      <label class="field">User ID or work email<input id="who" autocomplete="username" maxlength="254" required></label>
+      <button class="btn btn-primary" type="submit" id="btn">Email me a reset link</button>
+    </form>
+    <p class="small" style="text-align:center"><a href="index.html">Back to sign in</a></p>
+    <p class="small faint" style="text-align:center">No access to that email? Ask pharmacy governance to reset your passcode.</p>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="shared/api.js"></script>
+<script type="module" src="shared/scene.js"></script>
+<script>
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const who = $('who').value.trim();
+  if (!who) return showAlert('alert', 'Enter your User ID or work email.');
+  setBusy($('btn'), true, 'Sending…');
+  try {
+    const out = await publicApi('request-reset', { identifier: who });
+    $('form').remove();
+    showAlert('alert', out.message, 'success');
+  } catch (err) {
+    showAlert('alert', err.message);
+    setBusy($('btn'), false);
+  }
+});
+</script>
+</body>
+</html>

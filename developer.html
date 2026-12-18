@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Developer · Signatory Manager by ED&amp;G™</title>
+<link rel="stylesheet" href="shared/theme.css">
+<style>
+  .trust { gap: 16px; }
+  .trust-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  .site { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .site-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+</style>
+</head>
+<body>
+<header class="topbar" data-topbar></header>
+<main>
+  <div class="page-head">
+    <div class="title"><h1>Developer panel</h1><p class="muted">Trusts, their sites and wards, and Pharmacy Governance accounts.</p></div>
+    <div class="actions"><a class="btn btn-secondary" href="pharmacy.html">Open the pharmacy screens</a><button class="btn btn-teal" type="button" id="addTrust">Add a trust</button></div>
+  </div>
+  <div id="trusts" class="stack" style="gap:24px"><div class="empty">Loading…</div></div>
+</main>
+<footer class="app-footer" data-footer></footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="shared/api.js"></script>
+<script>
+(async () => {
+  await requirePage('developer');
+  const dev = (action, body = {}) => callFn('app', { action, ...body });
+  let D = { trusts: [], sites: [], wards: [], governance: [] };
+
+  async function load() {
+    try { D = await dev('dev-trusts'); } catch (err) { $('trusts').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+    $('trusts').innerHTML = D.trusts.length ? D.trusts.map((t) => {
+      const sites = D.sites.filter((s) => s.trust_id === t.id);
+      const gov = D.governance.filter((g) => g.trust_id === t.id);
+      return `<section class="card trust">
+        <div class="trust-head"><div><h2>${esc(t.name)} ${t.active ? '' : '<span class="pill pill-red">Suspended</span>'}</h2><span class="small muted">Review every ${t.review_months} month${t.review_months === 1 ? '' : 's'}</span></div>
+          <div class="actions"><button class="btn btn-secondary btn-sm" data-op="edit-trust" data-id="${t.id}">Edit trust</button><button class="btn btn-secondary btn-sm" data-op="add-site" data-id="${t.id}">Add site</button><button class="btn btn-teal btn-sm" data-op="add-gov" data-id="${t.id}">Add governance account</button></div></div>
+        <div class="stack" style="gap:6px"><h3>Pharmacy Governance</h3>
+          ${gov.length ? `<table class="t"><tbody>${gov.map((g) => `<tr><th scope="row">${esc(g.first_name)} ${esc(g.last_name)}<span class="sub">${esc(g.user_id)} · ${esc(g.email || '')}</span></th><td>${g.active ? '<span class="pill pill-green">Active</span>' : '<span class="pill pill-red">Suspended</span>'}</td>
+            <td><div class="actions"><button class="btn btn-secondary btn-sm" data-op="gov-${g.active ? 'suspend' : 'reactivate'}" data-id="${g.id}">${g.active ? 'Suspend' : 'Reactivate'}</button><button class="linkbtn" data-op="gov-reset" data-id="${g.id}">Set passcode</button><button class="linkbtn danger" data-op="gov-delete" data-id="${g.id}">Delete</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="small faint">No governance account yet.</p>'}
+        </div>
+        <div class="stack" style="gap:10px"><h3>Sites and wards</h3>
+          ${sites.length ? sites.map((s) => {
+            const wards = D.wards.filter((w) => w.site_id === s.id);
+            return `<div class="site"><div class="site-head"><b>${esc(s.name)} ${s.active ? '' : '<span class="pill pill-red">Closed</span>'}</b>
+              <div class="actions"><button class="btn btn-secondary btn-sm" data-op="edit-site" data-id="${s.id}">Edit site</button><button class="btn btn-secondary btn-sm" data-op="add-ward" data-id="${s.id}">Add ward</button></div></div>
+              ${wards.length ? `<table class="t stack"><thead><tr><th scope="col" style="width:45%">Ward</th><th scope="col" style="width:30%">Ward code</th><th scope="col" style="width:25%">Action</th></tr></thead><tbody>${wards.map((w) => `<tr><th scope="row">${esc(w.name)} ${w.active ? '' : '<span class="pill pill-red">Closed</span>'}</th><td data-l="Ward code"><span class="mono-pin">${esc(w.code)}</span></td><td data-l="Action"><div class="actions"><button class="btn btn-secondary btn-sm" data-op="edit-ward" data-id="${w.id}">Edit</button><button class="linkbtn" data-op="new-code" data-id="${w.id}">New code</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="small faint">No wards yet.</p>'}
+            </div>`;
+          }).join('') : '<p class="small faint">No sites yet.</p>'}
+        </div></section>`;
+    }).join('') : '<section class="card"><div class="empty">No trusts yet. Add one to start.</div></section>';
+  }
+
+  const TRUST_FIELDS = (t = {}) => [
+    { id: 'name', label: 'Trust name', value: t.name, required: true },
+    { id: 'reviewMonths', label: 'Ward review interval (months)', type: 'number', value: String(t.review_months || 6), required: true },
+  ];
+  $('addTrust').addEventListener('click', async () => {
+    const o = await dialog({ title: 'Add a trust', fields: TRUST_FIELDS(), confirm: 'Add trust' });
+    if (!o) return;
+    if (await run($('addTrust'), () => dev('dev-save-trust', { name: o.name, reviewMonths: Number(o.reviewMonths) }), 'Trust added')) load();
+  });
+
+  $('trusts').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-op]'); if (!b) return;
+    const id = b.dataset.id, op = b.dataset.op;
+    let call = null;
+    if (op === 'edit-trust') {
+      const t = D.trusts.find((x) => x.id === id);
+      const o = await dialog({ title: 'Edit trust', fields: [...TRUST_FIELDS(t), { id: 'active', type: 'checkbox', label: 'Active (untick to suspend the whole trust)', value: t.active }], confirm: 'Save' });
+      if (!o) return; call = () => dev('dev-save-trust', { id, name: o.name, reviewMonths: Number(o.reviewMonths), active: o.active });
+    } else if (op === 'add-site') {
+      const o = await dialog({ title: 'Add a site', fields: [{ id: 'name', label: 'Site name', required: true }], confirm: 'Add site' });
+      if (!o) return; call = () => dev('dev-save-site', { trustId: id, name: o.name });
+    } else if (op === 'edit-site') {
+      const s = D.sites.find((x) => x.id === id);
+      const o = await dialog({ title: 'Edit site', fields: [{ id: 'name', label: 'Site name', value: s.name, required: true }, { id: 'active', type: 'checkbox', label: 'Open (untick to close the site)', value: s.active }], confirm: 'Save' });
+      if (!o) return; call = () => dev('dev-save-site', { id, name: o.name, active: o.active });
+    } else if (op === 'add-ward') {
+      const o = await dialog({ title: 'Add a ward', fields: [{ id: 'name', label: 'Ward name', required: true }, { id: 'code', label: 'Ward code (leave blank to generate one)', hint: '6–24 letters, numbers or dashes.' }], confirm: 'Add ward' });
+      if (!o) return; call = () => dev('dev-save-ward', { siteId: id, name: o.name, code: o.code || undefined });
+    } else if (op === 'edit-ward') {
+      const w = D.wards.find((x) => x.id === id);
+      const o = await dialog({ title: 'Edit ward', fields: [{ id: 'name', label: 'Ward name', value: w.name, required: true }, { id: 'code', label: 'Ward code', value: w.code, required: true }, { id: 'active', type: 'checkbox', label: 'Open (untick to close the ward)', value: w.active }], confirm: 'Save' });
+      if (!o) return; call = () => dev('dev-save-ward', { id, name: o.name, code: o.code, active: o.active });
+    } else if (op === 'new-code') {
+      const w = D.wards.find((x) => x.id === id);
+      if (!(await dialog({ title: `New code for ${w.name}?`, intro: 'The old code stops working for new sign-ups. Existing accounts are not affected.', confirm: 'Make a new code' }))) return;
+      call = () => dev('dev-save-ward', { id, name: w.name, active: w.active, newCode: true });
+    } else if (op === 'add-gov') {
+      const o = await dialog({ title: 'Add a Pharmacy Governance account', intro: 'Give them the User ID and temporary passcode in person. They choose their own passcode when they first sign in.', fields: [
+        { id: 'firstName', label: 'First name', required: true }, { id: 'lastName', label: 'Last name', required: true },
+        { id: 'email', label: 'Work email', type: 'email', required: true }, { id: 'userId', label: 'User ID', required: true, autocomplete: 'off' },
+        { id: 'passcode', label: 'Temporary passcode', required: true, autocomplete: 'off', hint: 'At least 8 characters.' }], confirm: 'Create account' });
+      if (!o) return; call = () => dev('dev-create-governance', { trustId: id, ...o });
+    } else if (op.startsWith('gov-')) {
+      const g = D.governance.find((x) => x.id === id), name = `${g.first_name} ${g.last_name}`;
+      const sub = op.slice(4);
+      const body = { id, op: sub };
+      if (sub === 'reset') {
+        const o = await dialog({ title: `Set a passcode for ${name}`, fields: [{ id: 'passcode', label: 'Temporary passcode', required: true, autocomplete: 'off' }], confirm: 'Set passcode' });
+        if (!o) return; body.passcode = o.passcode;
+      } else if (sub === 'delete' || sub === 'suspend') {
+        if (!(await dialog({ title: `${sub === 'delete' ? 'Delete' : 'Suspend'} ${name}?`, intro: sub === 'delete' ? 'This cannot be undone.' : 'They cannot sign in until reactivated.', confirm: sub === 'delete' ? 'Delete' : 'Suspend', danger: true }))) return;
+      }
+      call = () => dev('dev-governance-account', body);
+    }
+    if (call && await run(b, call, 'Saved')) load();
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

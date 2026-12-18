@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ward manager sign-up · Signatory Manager by ED&amp;G™</title>
+<link rel="stylesheet" href="shared/theme.css">
+<style>
+  main { max-width: 760px; }
+  .wardbox { background: var(--navy); color: #fff; border-radius: 16px; padding: 16px 20px; display: flex; flex-direction: column; gap: 2px; }
+  .wardbox span { color: var(--on-navy); font-size: 14px; }
+</style>
+</head>
+<body>
+<header class="topbar"><div class="inner">
+  <a class="brand" href="index.html"><span class="edg-mark" aria-hidden="true">ED<i>&amp;</i>G<sup>™</sup></span><span class="brand-text"><span class="brand-name">Signatory Manager</span><span class="brand-sub">by ED&amp;G™</span></span></a>
+  <a class="link-light" href="index.html">Back to sign in</a>
+</div></header>
+<main>
+  <div class="stack" style="gap:6px">
+    <h1>Ward manager sign-up</h1>
+    <p class="muted">Set up your account, then add your own details and signature. Pharmacy governance checks your name and PIN before your account is switched on.</p>
+  </div>
+  <div id="alert"></div>
+
+  <section class="card" aria-labelledby="s1">
+    <h2 id="s1">1. Your ward</h2>
+    <div id="inviteInfo" hidden></div>
+    <div class="grid-2" style="align-items:end">
+      <label class="field">Ward code<input id="code" class="serial" autocomplete="off" maxlength="24" placeholder="e.g. AB12-CD34" required><span class="hint-text">Pharmacy governance gives you this code.</span></label>
+      <button class="btn btn-secondary" type="button" id="checkBtn">Check code</button>
+    </div>
+    <div id="wardOut"></div>
+  </section>
+
+  <form id="form" class="stack" style="gap:26px" novalidate hidden>
+    <section class="card" aria-labelledby="s2">
+      <h2 id="s2">2. Your account</h2>
+      <div class="grid-2">
+        <label class="field">First name<input id="firstName" autocomplete="given-name" maxlength="60" required></label>
+        <label class="field">Last name<input id="lastName" autocomplete="family-name" maxlength="60" required></label>
+      </div>
+      <label class="field">Work email<input id="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <div class="grid-2">
+        <label class="field">User ID<input id="userId" autocomplete="username" maxlength="32" required><span class="hint-text">3–32 letters, numbers, dot, dash or underscore. You sign in with this.</span></label>
+        <label class="field">Passcode<input id="passcode" type="password" autocomplete="new-password" minlength="8" maxlength="72" required><span class="hint-text">At least 8 characters.</span></label>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="s3">
+      <h2 id="s3">3. Your signatory details</h2>
+      <p class="muted small">You are added to your ward's CD signatory list with these details.</p>
+      <div class="grid-2">
+        <label class="field">NMC or HCPC PIN<input id="pin" class="serial" autocomplete="off" maxlength="12" required></label>
+        <label class="field">Job title and band<input id="jobTitle" maxlength="80" placeholder="e.g. Ward Sister, Band 7" required></label>
+      </div>
+      <div class="field"><span id="sigLbl">Signature</span>
+        <div class="sigbox" id="sigBox"><canvas id="sigPad" aria-labelledby="sigLbl" role="img"></canvas><span class="hint">Sign here with your finger or mouse</span></div>
+        <div class="sigrow"><span class="small muted">Sign as you sign on CD orders.</span><button type="button" class="linkbtn" id="clearSig">Clear</button></div>
+      </div>
+      <label class="check box"><input type="checkbox" id="confirm"><span>I confirm these details are mine and this is the signature I use to order controlled drugs.</span></label>
+    </section>
+
+    <div id="formAlert"></div>
+    <button class="btn btn-green" type="submit" id="btn" style="min-height:54px;font-size:17px">Create my account</button>
+  </form>
+
+  <section class="card" id="done" hidden aria-labelledby="doneH">
+    <h2 id="doneH">Account created</h2>
+    <p id="doneMsg"></p>
+    <a class="btn btn-primary" href="index.html">Go to sign in</a>
+  </section>
+</main>
+<footer class="app-footer" data-footer></footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="shared/api.js"></script>
+<script>
+{
+  renderFooter();
+  const TOKEN = location.hash.slice(1);
+  if (TOKEN) history.replaceState(null, '', location.pathname);
+  let invite = null, wardOk = false;
+  const pad = SigPad($('sigPad'), $('sigBox'));
+  $('clearSig').addEventListener('click', () => pad.clear());
+
+  (async () => {
+    if (!TOKEN) return;
+    try {
+      invite = await publicApi('check-manager-invite', { token: TOKEN });
+      $('inviteInfo').hidden = false;
+      $('inviteInfo').innerHTML = `<div class="wardbox"><b>${esc(invite.wardName)}</b><span>${esc(invite.siteName)} · ${esc(invite.trustName)}</span><span>Invite for ${esc(invite.email)}</span></div>`;
+      $('email').value = invite.email; $('email').readOnly = true;
+    } catch (err) { showAlert('alert', err.message); }
+  })();
+
+  async function checkCode() {
+    const code = $('code').value.trim();
+    if (!code) return showAlert('wardOut', 'Enter your ward code.');
+    setBusy($('checkBtn'), true, 'Checking…');
+    try {
+      const w = await publicApi('check-ward-code', { code });
+      if (invite && w.wardName !== invite.wardName) throw new Error("That ward code doesn't match the ward in your invite.");
+      wardOk = true;
+      $('wardOut').innerHTML = `<div class="alert alert-success" role="status">${esc(w.wardName)}, ${esc(w.siteName)} · ${esc(w.trustName)}</div>`;
+      $('form').hidden = false;
+      $('firstName').focus();
+    } catch (err) { wardOk = false; showAlert('wardOut', err.message); }
+    setBusy($('checkBtn'), false);
+  }
+  $('checkBtn').addEventListener('click', checkCode);
+  $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); checkCode(); } });
+
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!wardOk) return showAlert('formAlert', 'Check your ward code first.');
+    if (!pad.inked) return showAlert('formAlert', 'Add your signature in the box.');
+    if (!$('confirm').checked) return showAlert('formAlert', 'Tick the box to confirm your details and signature.');
+    setBusy($('btn'), true, 'Creating…');
+    try {
+      const out = await publicApi('manager-signup', {
+        token: TOKEN || undefined, code: $('code').value.trim(),
+        firstName: $('firstName').value, lastName: $('lastName').value, email: $('email').value,
+        userId: $('userId').value, passcode: $('passcode').value,
+        pin: $('pin').value, jobTitle: $('jobTitle').value, signature: pad.png(), confirm: true,
+      });
+      $('form').hidden = true; $('alert').innerHTML = '';
+      document.querySelector('section.card').hidden = true;
+      $('done').hidden = false;
+      $('doneMsg').textContent = out.needsVerify
+        ? `We have emailed a link to ${out.email}. Verify your email, then pharmacy governance will check your name and PIN. You can sign in with User ID ${out.userId} once they have.`
+        : `Pharmacy governance will now check your name and PIN. You can sign in with User ID ${out.userId} once they have.`;
+      $('done').focus();
+    } catch (err) {
+      showAlert('formAlert', err.message);
+      setBusy($('btn'), false);
+    }
+  });
+}
+</script>
+</body>
+</html>
