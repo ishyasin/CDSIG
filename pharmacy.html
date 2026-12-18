@@ -99,8 +99,8 @@
       <form id="setForm" class="filters" novalidate><label class="field">Every (months)<input id="setMonths" type="number" min="1" max="36" inputmode="numeric"></label><button class="btn btn-primary" type="submit" id="setBtn">Save</button></form>
     </section>
     <section class="card">
-      <h2>Ward codes</h2>
-      <p class="muted small">A ward manager enters their ward's code when they sign up. Changing a code stops the old one working for new sign-ups; existing accounts are not affected.</p>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center"><h2>Wards and codes</h2><button class="btn btn-teal btn-sm" type="button" id="addWard">Add a ward</button></div>
+      <p class="muted small">Add wards one at a time. A ward manager enters their ward's code when they sign up. Changing a code stops the old one working for new sign-ups; existing accounts are not affected.</p>
       <div class="table-wrap" id="codes"></div>
     </section>
   </section>
@@ -421,8 +421,20 @@
     $('codes').innerHTML = structure.wards.length ? `<table class="t stack"><thead><tr><th scope="col" style="width:34%">Ward</th><th scope="col" style="width:24%">Site</th><th scope="col" style="width:22%">Ward code</th><th scope="col" style="width:20%">Action</th></tr></thead><tbody>
       ${structure.wards.filter((w) => w.active).map((w) => `<tr><th scope="row">${esc(w.name)}</th><td data-l="Site">${esc(site(w.site_id))}</td><td data-l="Ward code"><span class="mono-pin">${esc(w.code)}</span></td>
         <td data-l="Action"><div class="actions"><button class="btn btn-secondary btn-sm" data-code="set" data-id="${w.id}">Change</button><button class="linkbtn" data-code="new" data-id="${w.id}">Random new code</button></div></td></tr>`).join('')}</tbody></table>`
-      : '<div class="empty">No wards yet. The developer sets these up.</div>';
+      : '<div class="empty">No wards yet. Use "Add a ward" to add one.</div>';
   };
+  $('addWard').addEventListener('click', async () => {
+    if (!structure.sites.length) await loadStructure();
+    const sites = structure.sites.filter((s) => s.active);
+    if (!sites.length) return toast('There are no sites yet. Ask the developer to add one.');
+    const o = await dialog({ title: 'Add a ward', fields: [
+      { id: 'siteId', type: 'select', label: 'Site', options: sites.map((s) => ({ value: s.id, label: s.name })), value: sites[0].id },
+      { id: 'name', label: 'Ward name', required: true },
+      { id: 'code', label: 'Ward code (leave blank for a random one)', autocomplete: 'off', hint: '6–24 letters, numbers or dashes.' },
+    ], confirm: 'Add ward' });
+    if (!o) return;
+    if (await run($('addWard'), () => api('add-ward', { siteId: o.siteId, name: o.name, code: o.code || undefined }), 'Ward added')) loaders.settings();
+  });
   $('codes').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-code]'); if (!b) return;
     const w = structure.wards.find((x) => x.id === b.dataset.id);

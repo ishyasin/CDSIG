@@ -10,19 +10,25 @@
   .trust-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
   .site { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
   .site-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; border: 2px dashed var(--field); border-radius: 14px; padding: 22px 16px; background: var(--bg); color: var(--muted); font-size: 14px; cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop b { color: var(--navy); font-size: 15px; }
+  .drop.over { border-color: var(--teal); background: #e3f3f5; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .drop:focus-within { outline: 3px solid rgba(18,160,173,.3); outline-offset: 2px; }
 </style>
 </head>
 <body>
 <header class="topbar" data-topbar></header>
 <main>
   <div class="page-head">
-    <div class="title"><h1>Developer panel</h1><p class="muted">Trusts, their sites and wards, and Pharmacy Governance accounts.</p></div>
+    <div class="title"><h1>Developer panel</h1><p class="muted">Trusts, their sites and wards, and Pharmacy Governance accounts. Only you can import wards in bulk.</p></div>
     <div class="actions"><a class="btn btn-secondary" href="pharmacy.html">Open the pharmacy screens</a><button class="btn btn-teal" type="button" id="addTrust">Add a trust</button></div>
   </div>
   <div id="trusts" class="stack" style="gap:24px"><div class="empty">Loading…</div></div>
 </main>
 <footer class="app-footer" data-footer></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="shared/api.js"></script>
 <script>
 (async () => {
@@ -43,6 +49,12 @@
             <td><div class="actions"><button class="btn btn-secondary btn-sm" data-op="gov-${g.active ? 'suspend' : 'reactivate'}" data-id="${g.id}">${g.active ? 'Suspend' : 'Reactivate'}</button><button class="linkbtn" data-op="gov-reset" data-id="${g.id}">Set passcode</button><button class="linkbtn danger" data-op="gov-delete" data-id="${g.id}">Delete</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="small faint">No governance account yet.</p>'}
         </div>
         <div class="stack" style="gap:10px"><h3>Sites and wards</h3>
+          <label class="drop" data-drop="${t.id}">
+            <input type="file" accept=".xlsx,.xls,.csv" data-file="${t.id}">
+            <b>Import wards from Excel</b>
+            <span>Drag a spreadsheet here, or click to choose one. Columns: Site, Ward, and optionally Ward code. Missing sites are added; wards already there are skipped.</span>
+            <button type="button" class="linkbtn" data-template="1">Download a template</button>
+          </label>
           ${sites.length ? sites.map((s) => {
             const wards = D.wards.filter((w) => w.site_id === s.id);
             return `<div class="site"><div class="site-head"><b>${esc(s.name)} ${s.active ? '' : '<span class="pill pill-red">Closed</span>'}</b>
@@ -110,6 +122,81 @@
     }
     if (call && await run(b, call, 'Saved')) load();
   });
+
+  // ── Bulk import from Excel (developer only) ──
+  function readRows(file) {
+    return new Promise((resolve, reject) => {
+      if (file.size > 5 * 1024 * 1024) return reject(new Error('That file is over 5 MB. Split it into smaller sheets.'));
+      const r = new FileReader();
+      r.onerror = () => reject(new Error('Could not read that file.'));
+      r.onload = () => {
+        try {
+          const wb = XLSX.read(r.result, { type: 'array' });
+          const sheet = wb.Sheets[wb.SheetNames[0]];
+          const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, blankrows: false, defval: '' });
+          if (!grid.length) return resolve([]);
+          // Find the columns by their headings; without headings, use A = Site, B = Ward, C = Ward code.
+          const head = grid[0].map((h) => String(h).trim().toLowerCase());
+          let si = head.findIndex((h) => /site|hospital/.test(h));
+          let wi = head.findIndex((h) => /ward|unit|area|department/.test(h) && !/code/.test(h));
+          let ci = head.findIndex((h) => /code/.test(h));
+          let body = grid.slice(1);
+          if (si < 0 || wi < 0) { si = 0; wi = 1; ci = 2; body = grid; }
+          resolve(body.map((row) => ({ site: String(row[si] ?? '').trim(), ward: String(row[wi] ?? '').trim(), code: ci >= 0 ? String(row[ci] ?? '').trim() : '' }))
+            .filter((x) => x.site || x.ward));
+        } catch { reject(new Error("That file couldn't be read as a spreadsheet.")); }
+      };
+      r.readAsArrayBuffer(file);
+    });
+  }
+  async function importFile(trustId, file) {
+    const t = D.trusts.find((x) => x.id === trustId);
+    let rows;
+    try { rows = await readRows(file); } catch (err) { toast(err.message); return; }
+    if (!rows.length) { toast('No wards found in that sheet.'); return; }
+    const known = new Set(D.sites.filter((s) => s.trust_id === trustId).map((s) => s.name.toLowerCase()));
+    const newSites = [...new Set(rows.map((r) => r.site).filter((n) => n && !known.has(n.toLowerCase())))];
+    const sample = rows.slice(0, 12);
+    const ok = await dialog({
+      title: `Import ${rows.length} ward${rows.length === 1 ? '' : 's'} into ${t.name}?`,
+      intro: `${newSites.length ? `${newSites.length} new site${newSites.length === 1 ? '' : 's'} will be added: ${esc(newSites.join(', '))}. ` : ''}Wards already on a site are skipped. Wards without a code get a random one.`,
+      html: `<div class="table-wrap" style="max-height:300px;overflow:auto"><table class="t"><thead><tr><th scope="col" style="width:40%">Site</th><th scope="col" style="width:40%">Ward</th><th scope="col" style="width:20%">Code</th></tr></thead><tbody>
+        ${sample.map((r) => `<tr><td>${esc(r.site) || '<span style="color:var(--red)">missing</span>'}</td><td>${esc(r.ward) || '<span style="color:var(--red)">missing</span>'}</td><td><span class="mono-pin">${esc(r.code) || 'random'}</span></td></tr>`).join('')}
+        </tbody></table></div>${rows.length > sample.length ? `<p class="small muted">…and ${rows.length - sample.length} more.</p>` : ''}`,
+      confirm: 'Import wards',
+    });
+    if (!ok) return;
+    try {
+      const out = await dev('dev-import-wards', { trustId, rows });
+      await load();
+      await dialog({
+        title: 'Import finished',
+        intro: `${out.added} ward${out.added === 1 ? '' : 's'} added, ${out.skipped} already there, ${out.sitesAdded} new site${out.sitesAdded === 1 ? '' : 's'}.${out.problemCount ? ` ${out.problemCount} row${out.problemCount === 1 ? '' : 's'} not imported:` : ''}`,
+        html: out.problemCount ? `<ul class="small" style="max-height:220px;overflow:auto;margin:0;padding-left:18px">${out.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : '',
+        confirm: 'Close', cancel: null,
+      });
+    } catch (err) { toast(err.message); }
+  }
+  $('trusts').addEventListener('change', (e) => {
+    const inp = e.target.closest('input[data-file]');
+    if (inp && inp.files[0]) { importFile(inp.dataset.file, inp.files[0]); inp.value = ''; }
+  });
+  $('trusts').addEventListener('dragover', (e) => { const z = e.target.closest('.drop'); if (z) { e.preventDefault(); z.classList.add('over'); } });
+  $('trusts').addEventListener('dragleave', (e) => { const z = e.target.closest('.drop'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
+  $('trusts').addEventListener('drop', (e) => {
+    const z = e.target.closest('.drop'); if (!z) return;
+    e.preventDefault(); z.classList.remove('over');
+    const f = e.dataTransfer.files[0];
+    if (f) importFile(z.dataset.drop, f);
+  });
+  $('trusts').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-template]')) return;
+    e.preventDefault();
+    const ws = XLSX.utils.aoa_to_sheet([['Site', 'Ward', 'Ward code (optional)'], ['Main Hospital', 'Ward 1', ''], ['Main Hospital', 'Emergency Department', '']]);
+    ws['!cols'] = [{ wch: 24 }, { wch: 30 }, { wch: 22 }];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Wards');
+    XLSX.writeFile(wb, 'ward-import-template.xlsx');
+  }, true);
 
   load();
 })();

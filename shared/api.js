@@ -1,6 +1,6 @@
 // Signatory Manager by ED&G™ — shared client code
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.1';
 
 const SUPABASE_URL = 'https://cphiajzdvmykuiphguib.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_DfnjpPZpXhnneeQ4E9H2tQ_iCDxSX32';
@@ -254,7 +254,7 @@ function openPasscodeChange() {
 // ── Dialogs ─────────────────────────────────────────────────────────────────
 // Opens a modal. fields: [{ id, label, type, required, value, options, hint }].
 // Resolves with the values, or null if cancelled.
-function dialog({ title, intro = '', fields = [], confirm = 'Confirm', danger = false, html = '' }) {
+function dialog({ title, intro = '', fields = [], confirm = 'Confirm', danger = false, html = '', cancel = 'Cancel' }) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'modal-overlay open';
@@ -269,14 +269,12 @@ function dialog({ title, intro = '', fields = [], confirm = 'Confirm', danger = 
       <h2 id="dlgTitle">${esc(title)}</h2>${intro ? `<p class="muted">${intro}</p>` : ''}${html}
       <div id="dlgAlert"></div>
       <form id="dlgForm" class="stack" novalidate>${fieldHtml}
-        <div class="row-btns"><button type="button" class="btn btn-secondary" id="dlgCancel">Cancel</button><button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-primary'}">${esc(confirm)}</button></div>
+        <div class="row-btns">${cancel ? `<button type="button" class="btn btn-secondary" id="dlgCancel">${esc(cancel)}</button>` : ''}<button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-primary'}">${esc(confirm)}</button></div>
       </form></div>`;
     document.body.appendChild(wrap);
-    const close = (v) => { wrap.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
-    const onKey = (e) => { if (e.key === 'Escape') close(null); };
-    document.addEventListener('keydown', onKey);
-    wrap.querySelector('#dlgCancel').addEventListener('click', () => close(null));
-    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(null); });
+    // Closes only with its own buttons: clicking outside or pressing Escape does nothing.
+    const close = (v) => { wrap.remove(); resolve(v); };
+    wrap.querySelector('#dlgCancel')?.addEventListener('click', () => close(null));
     (wrap.querySelector('input,select,textarea,button[type=submit]')).focus();
     wrap.querySelector('#dlgForm').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -317,8 +315,14 @@ function SigPad(canvas, box, onChange = () => {}) {
     if (keep) { const img = new Image(); img.onload = () => ctx.drawImage(img, 0, 0, r.width, r.height); img.src = keep; }
   }
   const pt = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  // Stop the phone treating a press on the pad as text selection, copy or a long-press menu.
+  const block = (e) => e.preventDefault();
+  ['touchstart', 'touchmove', 'touchend'].forEach((ev) => canvas.addEventListener(ev, block, { passive: false }));
+  ['contextmenu', 'selectstart', 'dragstart'].forEach((ev) => box.addEventListener(ev, block));
   canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault(); canvas.setPointerCapture(e.pointerId); drawing = true; last = pt(e);
+    document.body.classList.add('signing');
+    window.getSelection?.()?.removeAllRanges();
     ctx.beginPath(); ctx.arc(last.x, last.y, 1.2, 0, Math.PI * 2); ctx.fillStyle = '#0f1b33'; ctx.fill();
   });
   canvas.addEventListener('pointermove', (e) => {
@@ -328,7 +332,7 @@ function SigPad(canvas, box, onChange = () => {}) {
     ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p;
     if (!inked) { inked = true; box.classList.add('inked'); onChange(); }
   });
-  const end = () => { drawing = false; };
+  const end = () => { drawing = false; document.body.classList.remove('signing'); };
   canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
   window.addEventListener('resize', size);
   size();

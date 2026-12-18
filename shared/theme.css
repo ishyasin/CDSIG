@@ -305,7 +305,10 @@ body.h3d { background: #0f1b33; color: #fff; }
 /* ── Signatory Manager ─────────────────────────────────────────────────── */
 .topbar-user small { display: block; font-size: 11px; color: var(--on-navy-faint); line-height: 1.2; }
 .topbar .inner { justify-content: space-between; }
-.sigbox { position: relative; border: 2px dashed var(--field); border-radius: 14px; background: #fff; touch-action: none; }
+.sigbox { position: relative; border: 2px dashed var(--field); border-radius: 14px; background: #fff; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.sigbox canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* While a finger or pen is down on the pad, nothing on the page can be selected. */
+body.signing, body.signing * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
 .sigbox canvas { display: block; width: 100%; height: 180px; border-radius: 12px; cursor: crosshair; }
 .sigbox .hint { position: absolute; left: 16px; bottom: 12px; font-size: 13px; color: var(--muted); pointer-events: none; }
 .sigbox.inked { border-style: solid; border-color: var(--green); }
