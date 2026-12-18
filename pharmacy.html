@@ -100,7 +100,7 @@
     </section>
     <section class="card">
       <h2>Ward codes</h2>
-      <p class="muted small">A ward manager enters their ward's code when they sign up. Wards and codes are set up by the developer.</p>
+      <p class="muted small">A ward manager enters their ward's code when they sign up. Changing a code stops the old one working for new sign-ups; existing accounts are not affected.</p>
       <div class="table-wrap" id="codes"></div>
     </section>
   </section>
@@ -418,10 +418,24 @@
     try { await loadStructure(); } catch (err) { $('codes').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
     $('setMonths').value = me.trust?.reviewMonths || months;
     const site = (id) => structure.sites.find((s) => s.id === id)?.name || '';
-    $('codes').innerHTML = structure.wards.length ? `<table class="t stack"><thead><tr><th scope="col" style="width:40%">Ward</th><th scope="col" style="width:30%">Site</th><th scope="col" style="width:30%">Ward code</th></tr></thead><tbody>
-      ${structure.wards.filter((w) => w.active).map((w) => `<tr><th scope="row">${esc(w.name)}</th><td data-l="Site">${esc(site(w.site_id))}</td><td data-l="Ward code"><span class="mono-pin">${esc(w.code)}</span></td></tr>`).join('')}</tbody></table>`
+    $('codes').innerHTML = structure.wards.length ? `<table class="t stack"><thead><tr><th scope="col" style="width:34%">Ward</th><th scope="col" style="width:24%">Site</th><th scope="col" style="width:22%">Ward code</th><th scope="col" style="width:20%">Action</th></tr></thead><tbody>
+      ${structure.wards.filter((w) => w.active).map((w) => `<tr><th scope="row">${esc(w.name)}</th><td data-l="Site">${esc(site(w.site_id))}</td><td data-l="Ward code"><span class="mono-pin">${esc(w.code)}</span></td>
+        <td data-l="Action"><div class="actions"><button class="btn btn-secondary btn-sm" data-code="set" data-id="${w.id}">Change</button><button class="linkbtn" data-code="new" data-id="${w.id}">Random new code</button></div></td></tr>`).join('')}</tbody></table>`
       : '<div class="empty">No wards yet. The developer sets these up.</div>';
   };
+  $('codes').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-code]'); if (!b) return;
+    const w = structure.wards.find((x) => x.id === b.dataset.id);
+    let body = { wardId: w.id };
+    if (b.dataset.code === 'set') {
+      const o = await dialog({ title: `Ward code for ${w.name}`, intro: 'The old code stops working for new sign-ups. Existing accounts are not affected.', fields: [{ id: 'code', label: 'New code', value: w.code, required: true, autocomplete: 'off', hint: '6–24 letters, numbers or dashes.' }], confirm: 'Save code' });
+      if (!o) return; body.code = o.code;
+    } else {
+      if (!(await dialog({ title: `Random new code for ${w.name}?`, intro: 'The old code stops working for new sign-ups. Existing accounts are not affected.', confirm: 'Make a new code' }))) return;
+      body.newCode = true;
+    }
+    if (await run(b, () => api('set-ward-code', body), 'Ward code changed')) loaders.settings();
+  });
   $('setForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const m = Number($('setMonths').value);
