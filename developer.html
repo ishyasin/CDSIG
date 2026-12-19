@@ -9,6 +9,10 @@
   .trust { gap: 16px; }
   .trust-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
   .site { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .jt-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .jt { font: inherit; font-size: 14px; background: var(--bg); color: var(--navy); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; min-height: 40px; cursor: pointer; }
+  .jt:hover, .jt:focus-visible { border-color: var(--teal); }
+  .jt.off { color: var(--faint); text-decoration: line-through; }
   .site-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
   .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; border: 2px dashed var(--field); border-radius: 14px; padding: 22px 16px; background: var(--bg); color: var(--muted); font-size: 14px; cursor: pointer; transition: border-color .15s, background .15s; }
   .drop b { color: var(--navy); font-size: 15px; }
@@ -24,11 +28,16 @@
     <div class="title"><h1>Developer panel</h1><p class="muted">Trusts, their sites and wards, and Pharmacy Governance accounts. Only you can import wards in bulk.</p></div>
     <div class="actions"><a class="btn btn-secondary" href="pharmacy.html">Open the pharmacy screens</a><button class="btn btn-teal" type="button" id="addTrust">Add a trust</button></div>
   </div>
+  <section class="card" aria-labelledby="jtH">
+    <div class="trust-head"><div><h2 id="jtH">Job titles</h2><span class="small muted">The drop-down people choose from when they sign, for every trust. Switching one off hides it from the list; entries already saved keep their text.</span></div>
+      <button class="btn btn-teal btn-sm" type="button" id="addJT">Add job titles</button></div>
+    <div id="jobTitles" class="jt-list"><span class="faint small">Loading…</span></div>
+  </section>
   <div id="trusts" class="stack" style="gap:24px"><div class="empty">Loading…</div></div>
 </main>
 <footer class="app-footer" data-footer></footer>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="vendor/supabase.min.js"></script>
+<script src="vendor/read-excel-file.min.js"></script>
 <script src="shared/api.js"></script>
 <script>
 (async () => {
@@ -50,10 +59,10 @@
         </div>
         <div class="stack" style="gap:10px"><h3>Sites and wards</h3>
           <label class="drop" data-drop="${t.id}">
-            <input type="file" accept=".xlsx,.xls,.csv" data-file="${t.id}">
+            <input type="file" accept=".xlsx,.csv" data-file="${t.id}">
             <b>Import wards from Excel</b>
             <span>Drag a spreadsheet here, or click to choose one. Columns: Site, Ward, and optionally Ward code. Missing sites are added; wards already there are skipped.</span>
-            <button type="button" class="linkbtn" data-template="1">Download a template</button>
+            <a class="linkbtn" href="assets/ward-import-template.xlsx" download>Download a template</a>
           </label>
           ${sites.length ? sites.map((s) => {
             const wards = D.wards.filter((w) => w.site_id === s.id);
@@ -72,7 +81,7 @@
     { id: 'sigTouch', type: 'checkbox', label: '<b>Sign on the touchscreen</b>: draw the signature with a finger on the phone', value: t.sig_touch !== false },
     { id: 'sigScan', type: 'checkbox', label: '<b>Scan from paper</b>: sign in black ink on white paper and capture it with the phone camera', value: !!t.sig_scan },
   ];
-  const sigText = (t) => [t.sig_touch && 'touchscreen', t.sig_scan && 'scan from paper'].filter(Boolean).join(' and ');
+  const sigText = (t) => [t.sig_touch !== false && 'touchscreen', t.sig_scan && 'scan from paper'].filter(Boolean).join(' and ');
   $('addTrust').addEventListener('click', async () => {
     const o = await dialog({ title: 'Add a trust', fields: TRUST_FIELDS(), confirm: 'Add trust' });
     if (!o) return;
@@ -121,8 +130,10 @@
       if (sub === 'reset') {
         const o = await dialog({ title: `Set a passcode for ${name}`, fields: [{ id: 'passcode', label: 'Temporary passcode', required: true, autocomplete: 'off' }], confirm: 'Set passcode' });
         if (!o) return; body.passcode = o.passcode;
-      } else if (sub === 'delete' || sub === 'suspend') {
-        if (!(await dialog({ title: `${sub === 'delete' ? 'Delete' : 'Suspend'} ${name}?`, intro: sub === 'delete' ? 'This cannot be undone.' : 'They cannot sign in until reactivated.', confirm: sub === 'delete' ? 'Delete' : 'Suspend', danger: true }))) return;
+      } else if (sub === 'delete') {
+        if (!(await confirmDelete({ title: `Delete ${name}'s account?`, consequence: 'They can no longer sign in to Pharmacy Governance.' }))) return;
+      } else if (sub === 'suspend') {
+        if (!(await dialog({ title: `Suspend ${name}?`, intro: 'They cannot sign in until reactivated.', confirm: 'Suspend', danger: true }))) return;
       }
       call = () => dev('dev-governance-account', body);
     }
@@ -130,30 +141,38 @@
   });
 
   // ── Bulk import from Excel (developer only) ──
-  function readRows(file) {
-    return new Promise((resolve, reject) => {
-      if (file.size > 5 * 1024 * 1024) return reject(new Error('That file is over 5 MB. Split it into smaller sheets.'));
-      const r = new FileReader();
-      r.onerror = () => reject(new Error('Could not read that file.'));
-      r.onload = () => {
-        try {
-          const wb = XLSX.read(r.result, { type: 'array' });
-          const sheet = wb.Sheets[wb.SheetNames[0]];
-          const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, blankrows: false, defval: '' });
-          if (!grid.length) return resolve([]);
-          // Find the columns by their headings; without headings, use A = Site, B = Ward, C = Ward code.
-          const head = grid[0].map((h) => String(h).trim().toLowerCase());
-          let si = head.findIndex((h) => /site|hospital/.test(h));
-          let wi = head.findIndex((h) => /ward|unit|area|department/.test(h) && !/code/.test(h));
-          let ci = head.findIndex((h) => /code/.test(h));
-          let body = grid.slice(1);
-          if (si < 0 || wi < 0) { si = 0; wi = 1; ci = 2; body = grid; }
-          resolve(body.map((row) => ({ site: String(row[si] ?? '').trim(), ward: String(row[wi] ?? '').trim(), code: ci >= 0 ? String(row[ci] ?? '').trim() : '' }))
-            .filter((x) => x.site || x.ward));
-        } catch { reject(new Error("That file couldn't be read as a spreadsheet.")); }
-      };
-      r.readAsArrayBuffer(file);
-    });
+  // Reads the first sheet of an .xlsx file (or a .csv) into rows of cells.
+  function parseCsv(text) {
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += ch;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+  async function readRows(file) {
+    if (file.size > 5 * 1024 * 1024) throw new Error('That file is over 5 MB. Split it into smaller sheets.');
+    let grid;
+    if (/\.csv$/i.test(file.name)) grid = parseCsv((await file.text()).replace(/^\uFEFF/, ''));
+    else if (/\.xlsx$/i.test(file.name)) {
+      try { grid = await readXlsxFile(file); } catch { throw new Error("That file couldn't be read as an Excel sheet."); }
+    } else throw new Error('Use an Excel .xlsx file or a .csv file. Older .xls files: open in Excel and save as .xlsx.');
+    grid = grid.map((r) => r.map((c) => (c == null ? '' : String(c)))).filter((r) => r.some((c) => c.trim()));
+    if (!grid.length) return [];
+    // Find the columns by their headings; without headings, use A = Site, B = Ward, C = Ward code.
+    const head = grid[0].map((h) => h.trim().toLowerCase());
+    let si = head.findIndex((h) => /site|hospital/.test(h));
+    let wi = head.findIndex((h) => /ward|unit|area|department/.test(h) && !/code/.test(h));
+    let ci = head.findIndex((h) => /code/.test(h));
+    let body = grid.slice(1);
+    if (si < 0 || wi < 0) { si = 0; wi = 1; ci = 2; body = grid; }
+    return body.map((row) => ({ site: String(row[si] ?? '').trim(), ward: String(row[wi] ?? '').trim(), code: ci >= 0 ? String(row[ci] ?? '').trim() : '' }))
+      .filter((x) => x.site || x.ward);
   }
   async function importFile(trustId, file) {
     const t = D.trusts.find((x) => x.id === trustId);
@@ -195,14 +214,32 @@
     const f = e.dataTransfer.files[0];
     if (f) importFile(z.dataset.drop, f);
   });
-  $('trusts').addEventListener('click', (e) => {
-    if (!e.target.closest('[data-template]')) return;
-    e.preventDefault();
-    const ws = XLSX.utils.aoa_to_sheet([['Site', 'Ward', 'Ward code (optional)'], ['Main Hospital', 'Ward 1', ''], ['Main Hospital', 'Emergency Department', '']]);
-    ws['!cols'] = [{ wch: 24 }, { wch: 30 }, { wch: 22 }];
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Wards');
-    XLSX.writeFile(wb, 'ward-import-template.xlsx');
-  }, true);
+
+  // ── Job titles ──
+  let JT = [];
+  async function loadJT() {
+    try { ({ titles: JT } = await dev('dev-job-titles')); } catch (err) { $('jobTitles').innerHTML = `<span class="small" style="color:var(--red)">${esc(err.message)}</span>`; return; }
+    $('jobTitles').innerHTML = JT.length
+      ? JT.map((j) => `<button type="button" class="jt${j.active ? '' : ' off'}" data-jt="${j.id}" title="Edit">${esc(j.title)}${j.active ? '' : ' (off)'}</button>`).join('')
+      : '<span class="small faint">No job titles yet. Until you add some, people type their own.</span>';
+  }
+  $('addJT').addEventListener('click', async () => {
+    const o = await dialog({ title: 'Add job titles', intro: 'One per line, for example <b>Registered Nurse</b>. Any already on the list are skipped.', fields: [{ id: 'titles', type: 'textarea', label: 'Job titles', required: true, rows: 8, maxlength: 8000 }], confirm: 'Add' });
+    if (!o) return;
+    await run($('addJT'), async () => {
+      const out = await dev('dev-add-job-titles', { titles: o.titles.split(/\r?\n/) });
+      toast(`${out.added} added${out.skipped ? `, ${out.skipped} already there` : ''}`);
+      await loadJT();
+    });
+  });
+  $('jobTitles').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-jt]'); if (!b) return;
+    const j = JT.find((x) => x.id === b.dataset.jt);
+    const o = await dialog({ title: 'Edit job title', fields: [{ id: 'title', label: 'Job title', value: j.title, required: true }, { id: 'active', type: 'checkbox', label: 'Show in the drop-down', value: j.active }], confirm: 'Save' });
+    if (!o) return;
+    if (await run(b, () => dev('dev-save-job-title', { id: j.id, title: o.title, active: o.active }), 'Saved')) loadJT();
+  });
+  loadJT();
 
   load();
 })();

@@ -54,7 +54,7 @@
       <p class="muted small">You are added to your ward's CD signatory list with these details.</p>
       <div class="grid-2">
         <label class="field">Professional Registration Number<input id="pin" class="serial" autocomplete="off" maxlength="12" required></label>
-        <label class="field">Job title and band<input id="jobTitle" maxlength="80" placeholder="e.g. Ward Sister, Band 7" required></label>
+        <label class="field">Job title<input id="jobTitle" maxlength="80" required></label>
       </div>
       <div id="sigCap"></div>
       <label class="check box"><input type="checkbox" id="confirm"><span>I confirm these details are mine and this is the signature I use to order controlled drugs.</span></label>
@@ -72,7 +72,7 @@
   </section>
 </main>
 <footer class="app-footer" data-footer></footer>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="vendor/supabase.min.js"></script>
 <script src="shared/api.js"></script>
 <script>
 {
@@ -109,6 +109,7 @@
       $('form').hidden = false;
       // Mounted once the form is showing, with the ways of signing switched on for this trust.
       if (!cap) cap = mountSignature($('sigCap'), (invite && invite.methods) || w.methods || { touch: true, scan: false });
+      useJobTitleList('jobTitle', (invite && invite.jobTitles) || w.jobTitles);
       $('firstName').focus();
     } catch (err) { wardOk = false; showAlert('wardOut', err.message); }
     setBusy($('checkBtn'), false);
@@ -123,11 +124,14 @@
     if (!$('confirm').checked) return showAlert('formAlert', 'Tick the box to confirm your details and signature.');
     setBusy($('btn'), true, 'Creating…');
     try {
+      const sig = cap.png();
+      let features = null;
+      try { features = await sigFeatures(sig); } catch { /* matching data is optional */ }
       const out = await publicApi('manager-signup', {
         token: TOKEN || undefined, code: $('code').value.trim(),
         firstName: $('firstName').value, lastName: $('lastName').value, email: $('email').value,
         userId: $('userId').value, passcode: $('passcode').value,
-        pin: $('pin').value, jobTitle: $('jobTitle').value, signature: cap.png(), method: cap.method, confirm: true,
+        pin: $('pin').value, jobTitle: $('jobTitle').value, signature: sig, method: cap.method, features, confirm: true,
       });
       $('form').hidden = true; $('alert').innerHTML = '';
       document.querySelector('section.card').hidden = true;

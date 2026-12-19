@@ -43,7 +43,7 @@
   </div>
 </main>
 <footer class="app-footer" data-footer></footer>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="vendor/supabase.min.js"></script>
 <script src="shared/api.js"></script>
 <script>
 (async () => {
@@ -83,7 +83,7 @@
     $('counts').textContent = `${auth} authorised · ${rows.filter((r) => r.status === 'pending').length} awaiting pharmacy · ${rows.filter((r) => r.status === 'invited').length} link${rows.filter((r) => r.status === 'invited').length === 1 ? '' : 's'} sent`;
     if (!rows.length) { $('list').innerHTML = '<div class="empty">No one is on this list yet. Invite your staff by email.</div>'; }
     else {
-      $('list').innerHTML = `<table class="t stack"><thead><tr><th scope="col" style="width:26%">Name</th><th scope="col" style="width:24%">Job title / band</th><th scope="col" style="width:30%">Status</th><th scope="col" style="width:20%">Action</th></tr></thead><tbody>
+      $('list').innerHTML = `<table class="t stack"><thead><tr><th scope="col" style="width:26%">Name</th><th scope="col" style="width:24%">Job title</th><th scope="col" style="width:30%">Status</th><th scope="col" style="width:20%">Action</th></tr></thead><tbody>
         ${rows.map((r) => {
           const acts = [];
           if (['verified', 'suspended'].includes(r.status) && !r.trustSuspended) acts.push(r.flaggedLeft
@@ -93,7 +93,7 @@
             `<button class="linkbtn danger" data-act="cancel-invite" data-id="${r.id}">Cancel</button>`);
           if (['verified', 'pending'].includes(r.status) && !r.trustSuspended) acts.push(`<button class="linkbtn" data-act="resign" data-id="${r.id}">Ask to sign again</button>`);
           return `<tr><th scope="row">${esc(r.fullName || r.email)}${r.fullName ? `<span class="sub">${esc(r.email)}</span>` : ''}</th>
-            <td data-l="Job title / band">${esc(r.jobTitle || 'Not yet completed')}</td>
+            <td data-l="Job title">${esc(r.jobTitle || 'Not yet completed')}</td>
             <td data-l="Status">${statusPill(r)}${r.status === 'invited' ? `<span class="sub">Sent ${fmtDate(r.invitedAt)}</span>` : ''}</td>
             <td data-l="Action"><div class="actions">${acts.join('') || '<span class="faint">—</span>'}</div></td></tr>`;
         }).join('')}</tbody></table>`;

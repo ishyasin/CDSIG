@@ -32,7 +32,7 @@
     <p class="muted small" id="intro"></p>
     <label class="field">Full name<input id="fullName" autocomplete="name" maxlength="80" required><span class="hint-text" id="nameNote" hidden>Set by the person who invited you. If it's wrong, ask pharmacy governance to change it.</span></label>
     <label class="field">Professional Registration Number<input id="pin" class="serial" autocomplete="off" maxlength="12" required></label>
-    <label class="field">Job title and band<input id="jobTitle" maxlength="80" placeholder="e.g. Registered Nurse, Band 5" required></label>
+    <label class="field">Job title<input id="jobTitle" maxlength="80" required></label>
     <div id="sigCap"></div>
     <label class="check box"><input type="checkbox" id="confirm"><span>I confirm these details are mine and this is the signature I will use to order controlled drugs for this ward.</span></label>
     <div id="formAlert"></div>
@@ -46,7 +46,7 @@
     <p class="small muted">You can close this page. The link no longer works.</p>
   </section>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="vendor/supabase.min.js"></script>
 <script src="shared/api.js"></script>
 <script>
 {
@@ -65,6 +65,7 @@
         $('intro').textContent = `Invite for ${l.email}.`;
       }
       $('fullName').value = l.fullName; $('pin').value = l.pin; $('jobTitle').value = l.jobTitle;
+      useJobTitleList('jobTitle', l.jobTitles, l.jobTitle);
       if (l.nameLocked) { $('fullName').readOnly = true; $('fullName').classList.add('locked'); $('nameNote').hidden = false; }
       $('form').hidden = false;
       cap = mountSignature($('sigCap'), l.methods || { touch: true, scan: false });
@@ -77,13 +78,16 @@
     e.preventDefault();
     if ($('fullName').value.trim().length < 2) return showAlert('formAlert', 'Enter your full name.');
     if (!$('pin').value.trim()) return showAlert('formAlert', 'Enter your Professional Registration Number.');
-    if ($('jobTitle').value.trim().length < 2) return showAlert('formAlert', 'Enter your job title and band.');
+    if ($('jobTitle').value.trim().length < 2) return showAlert('formAlert', $('jobTitle').tagName === 'SELECT' ? 'Choose your job title.' : 'Enter your job title.');
     if (!cap || !cap.ready) return showAlert('formAlert', cap ? cap.missing() : 'Add your signature.');
     if (!$('confirm').checked) return showAlert('formAlert', 'Tick the box to confirm your details and signature.');
     setBusy($('btn'), true, 'Submitting…');
     try {
+      const sig = cap.png();
+      let features = null;
+      try { features = await sigFeatures(sig); } catch { /* matching data is optional */ }
       const out = await publicApi('submit-sign-link', {
-        token: TOKEN, fullName: $('fullName').value, pin: $('pin').value, jobTitle: $('jobTitle').value, signature: cap.png(), method: cap.method, confirm: true,
+        token: TOKEN, fullName: $('fullName').value, pin: $('pin').value, jobTitle: $('jobTitle').value, signature: sig, method: cap.method, features, confirm: true,
       });
       $('form').hidden = true;
       $('done').hidden = false;

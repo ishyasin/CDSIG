@@ -388,3 +388,90 @@ a.ward-link { font-weight: 600; }
 .cam-status { font-size: 14px; font-weight: 600; padding: 10px 12px; border-radius: 10px; background: var(--bg); color: var(--navy); }
 .cam-status.good { background: var(--green-bg); color: var(--green-text); }
 .cam-status.bad { background: var(--amber-bg); color: var(--amber-text); }
+
+.choices { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.choice { font: inherit; text-align: left; background: #fff; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; color: var(--navy); min-height: 48px; }
+.choice b { font-size: 15px; }
+.choice span { font-size: 13px; color: var(--muted); }
+.choice:hover, .choice:focus-visible { border-color: var(--teal); background: #f4fbfc; }
+.choice.danger b { color: var(--red); }
+.choice.danger:hover, .choice.danger:focus-visible { border-color: var(--red); background: #fdf3f3; }
+.who-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+
+/* Ward managers are highlighted in light yellow. */
+.t tr.mgr > th, .t tr.mgr > td { background: #fff8d6; }
+.pill-mgr { background: #fdf0b0; color: #6b5400; }
+.mgr-strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fffbe8; border: 1px solid #f5e6a3; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }
+.mgr-strip > span:first-child { font-weight: 600; }
+
+.match-scan { background: #fff; border-radius: 16px; padding: 14px 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 6px; max-width: 520px; }
+.item.match h3 { font-size: 18px; }
+.rank { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--navy); color: #fff; font-weight: 700; font-size: 14px; }
+
+/* ── Governance and pharmacy layout (v1.9) ─────────────────────────────── */
+.tabs > button[aria-current="page"], .admin-menu > button[aria-current="page"] { color: #fff; font-weight: 600; border-bottom-color: var(--green); }
+.admin-menu { position: relative; margin-left: auto; }
+.admin-menu > button { font: inherit; font-size: 14px; color: var(--on-navy); background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; cursor: pointer; min-height: 44px; }
+.admin-list { position: absolute; right: 0; top: 100%; z-index: 40; background: #fff; border-radius: 12px; box-shadow: 0 16px 40px rgba(15,27,51,.25); padding: 6px; min-width: 220px; display: flex; flex-direction: column; }
+.admin-list[hidden] { display: none; }
+.admin-list button { font: inherit; font-size: 14px; text-align: left; color: var(--navy); background: none; border: 0; border-radius: 8px; padding: 11px 12px; cursor: pointer; min-height: 44px; }
+.admin-list button:hover, .admin-list button:focus-visible { background: var(--bg); }
+.admin-list button[aria-current="page"] { font-weight: 700; background: #e3f3f5; }
+
+.attn { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.attn-tile { font: inherit; text-align: left; cursor: pointer; background: #fff; border: 0; border-radius: 18px; padding: 18px 20px; box-shadow: var(--shadow); border-left: 6px solid var(--c, var(--navy)); display: flex; flex-direction: column; gap: 2px; color: var(--navy); min-height: 120px; transition: transform .12s, box-shadow .12s; }
+.attn-tile:hover, .attn-tile:focus-visible { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(15,27,51,.14); }
+.attn-tile b { font-size: 34px; line-height: 1.1; }
+.attn-tile .lbl { font-weight: 700; font-size: 15px; }
+.attn-tile .hint { font-size: 13px; color: var(--muted); }
+.attn-tile.teal { --c: #12a0ad; } .attn-tile.navy { --c: #0f1b33; } .attn-tile.amber { --c: #e0a030; } .attn-tile.red { --c: #a33a3a; }
+.attn-tile.red b { color: #a33a3a; }
+.attn-clear { background: var(--green-bg); color: var(--green-text); border-radius: 16px; padding: 18px 20px; font-weight: 600; }
+.ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+.minis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mini { background: var(--bg); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.mini b { font-size: 24px; }
+.mini span { font-size: 13px; color: var(--muted); }
+.mini.green b { color: #2b6a2e; } .mini.amber b { color: #7a4a00; } .mini.red b { color: #a33a3a; }
+.sec-head { display: flex; align-items: center; gap: 10px; }
+.sec-head h2 { margin: 0; }
+.badge-lg { display: inline-block; min-width: 26px; text-align: center; padding: 2px 9px; border-radius: 999px; background: var(--green); color: var(--navy); font-weight: 700; font-size: 14px; }
+.badge-lg.amber { background: var(--amber-bg); color: var(--amber-text); }
+.badge-lg:empty { display: none; }
+.seg { display: inline-grid; grid-auto-flow: column; gap: 4px; background: #e6edf4; border-radius: 12px; padding: 4px; align-self: flex-start; }
+.seg button { font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 9px; padding: 10px 16px; min-height: 44px; cursor: pointer; }
+.seg button[aria-selected="true"] { background: #fff; color: var(--navy); box-shadow: 0 1px 4px rgba(15,27,51,.12); }
+.filter-toggle { display: none; align-self: flex-start; }
+
+@media (max-width: 640px) {
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs > button, .admin-menu > button { white-space: nowrap; padding: 10px 9px; font-size: 13.5px; }
+  .admin-menu { position: static; }
+  .admin-list { position: fixed; left: 12px; right: 12px; top: var(--admin-top, 120px); }
+  .attn { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .attn-tile { min-height: 0; padding: 14px; }
+  .attn-tile b { font-size: 26px; }
+  .attn-tile .hint { display: none; }
+  .filter-toggle { display: inline-flex; }
+  #wardFilters { display: none; }
+  #wardFilters.open { display: flex; }
+}
+
+/* Printing a ward's list */
+.print-only { display: none; }
+@media print {
+  @page { size: A4 portrait; margin: 14mm; }
+  body > *:not(#printArea) { display: none !important; }
+  #printArea { display: block !important; color: #000; font: 11pt/1.35 'Segoe UI', Arial, sans-serif; }
+  .pr-head { display: flex; justify-content: space-between; gap: 20px; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 8px; }
+  .pr-head h1 { font-size: 20pt; margin: 2px 0; }
+  .pr-brand { font-size: 9pt; color: #444; }
+  .pr-meta { text-align: right; font-size: 9pt; color: #333; }
+  .pr-note { font-size: 9pt; margin: 6px 0 10px; }
+  .pr-t { width: 100%; border-collapse: collapse; }
+  .pr-t th, .pr-t td { border: 1px solid #999; padding: 5px 6px; text-align: left; vertical-align: middle; font-size: 10pt; }
+  .pr-t th { background: #eee; }
+  .pr-t tr { break-inside: avoid; }
+  .pr-t img { height: 40px; max-width: 160px; object-fit: contain; display: block; }
+}

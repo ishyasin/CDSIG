@@ -1,6 +1,6 @@
 // Signatory Manager by ED&G™ — shared client code
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.9.0';
 
 const SUPABASE_URL = 'https://cphiajzdvmykuiphguib.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_DfnjpPZpXhnneeQ4E9H2tQ_iCDxSX32';
@@ -276,7 +276,7 @@ function openPasscodeChange(me, forced = false) {
 // ── Dialogs ─────────────────────────────────────────────────────────────────
 // Opens a modal. fields: [{ id, label, type, required, value, options, hint }].
 // Resolves with the values, or null if cancelled.
-function dialog({ title, intro = '', fields = [], confirm = 'Confirm', danger = false, html = '', cancel = 'Cancel' }) {
+function dialog({ title, intro = '', fields = [], confirm = 'Confirm', danger = false, html = '', cancel = 'Cancel', check = null }) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'modal-overlay open';
@@ -284,7 +284,7 @@ function dialog({ title, intro = '', fields = [], confirm = 'Confirm', danger = 
       if (f.type === 'checkbox') return `<label class="check"><input type="checkbox" id="dlg_${f.id}" ${f.value ? 'checked' : ''}><span>${f.label}</span></label>`;
       if (f.type === 'select') return `<label class="field">${esc(f.label)}<select id="dlg_${f.id}">${f.options.map((o) => `<option value="${esc(o.value)}" ${o.value === f.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`;
       if (f.type === 'checks') return `<fieldset class="checks"><legend>${esc(f.label)}</legend>${f.options.map((o) => `<label class="check"><input type="checkbox" name="dlg_${f.id}" value="${esc(o.value)}" ${(f.value || []).includes(o.value) ? 'checked' : ''}><span>${esc(o.label)}</span></label>`).join('')}<p class="small faint" data-none="${f.id}" hidden>No wards at this site.</p></fieldset>`;
-      if (f.type === 'textarea') return `<label class="field">${esc(f.label)}<textarea id="dlg_${f.id}" rows="3" maxlength="200">${esc(f.value || '')}</textarea></label>`;
+      if (f.type === 'textarea') return `<label class="field">${esc(f.label)}<textarea id="dlg_${f.id}" rows="${f.rows || 3}" maxlength="${f.maxlength || 200}">${esc(f.value || '')}</textarea></label>`;
       return `<label class="field">${esc(f.label)}<input id="dlg_${f.id}" type="${f.type || 'text'}" value="${esc(f.value || '')}" ${f.autocomplete ? `autocomplete="${f.autocomplete}"` : ''}>${f.hint ? `<span class="hint-text">${esc(f.hint)}</span>` : ''}</label>`;
     }).join('');
     wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
@@ -334,9 +334,46 @@ function dialog({ title, intro = '', fields = [], confirm = 'Confirm', danger = 
           return;
         }
       }
+      const problem = check ? check(out) : '';
+      if (problem) { showAlert('dlgAlert', problem); return; }
       close(out);
     });
   });
+}
+
+// A short menu of actions in a dialog. Resolves with the chosen value, or null on Close.
+function choose({ title, intro = '', options }) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-overlay open';
+    wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="chTitle">
+      <h2 id="chTitle">${esc(title)}</h2>${intro ? `<p class="muted">${intro}</p>` : ''}
+      <div class="choices">${options.map((o, i) => `<button type="button" class="choice${o.danger ? ' danger' : ''}" data-i="${i}"><b>${esc(o.label)}</b>${o.hint ? `<span>${esc(o.hint)}</span>` : ''}</button>`).join('')}</div>
+      <div class="row-btns"><button type="button" class="btn btn-secondary" data-close>Close</button></div></div>`;
+    document.body.appendChild(wrap);
+    const done = (v) => { wrap.remove(); resolve(v); };
+    wrap.querySelector('[data-close]').addEventListener('click', () => done(null));
+    wrap.querySelectorAll('.choice').forEach((b) => b.addEventListener('click', () => done(options[Number(b.dataset.i)].value)));
+    wrap.querySelector('.choice')?.focus();
+  });
+}
+
+// Deleting takes two confirmations: first "are you sure", then typing the word Delete.
+// withReason adds a reason box to the second step. Resolves with { reason } or null.
+async function confirmDelete({ title, consequence, withReason = false }) {
+  const first = await dialog({ title, intro: `${consequence} <b>This cannot be undone.</b>`, confirm: 'Continue', danger: true });
+  if (!first) return null;
+  const second = await dialog({
+    title: 'Confirm deletion',
+    intro: 'To confirm, type the word <b>Delete</b> below.',
+    fields: [
+      ...(withReason ? [{ id: 'reason', type: 'textarea', label: 'Reason', required: true }] : []),
+      { id: 'word', label: 'Type Delete', required: true, autocomplete: 'off', requiredMsg: 'Type the word Delete to confirm.' },
+    ],
+    confirm: 'Delete', danger: true,
+    check: (v) => (v.word.trim().toLowerCase() === 'delete' ? '' : 'Type the word Delete to confirm.'),
+  });
+  return second ? { reason: second.reason } : null;
 }
 
 // Runs an action with a busy button, shows errors in a toast or alert box.
@@ -495,48 +532,21 @@ const SCAN_STEPS = [
 ];
 const DESTROY_NOTE = 'Once you have submitted, destroy the paper with your signature on it: tear it up and put it in confidential waste.';
 
-// Signature capture for the signing pages: touch, scan, or a choice of both,
-// depending on what the developer has switched on for the trust.
-function mountSignature(box, methods = { touch: true, scan: false }) {
-  const both = methods.touch && methods.scan;
-  let method = methods.touch ? 'touch' : 'scan', scanned = null, pad = null, camOn = false;
-  box.innerHTML = `
-    <div class="field" style="gap:10px"><span id="sigLbl">Signature</span>
-      ${both ? `<div class="sigtabs" role="tablist" aria-label="How to give your signature">
-        <button type="button" role="tab" data-m="touch" aria-selected="true">Sign on this screen</button>
-        <button type="button" role="tab" data-m="scan" aria-selected="false">Scan from paper</button></div>` : ''}
-      <div data-panel="touch" ${methods.touch ? '' : 'hidden'}>
-        <div class="sigbox"><canvas aria-labelledby="sigLbl" role="img"></canvas><span class="hint">Sign here with your finger, as you sign on CD orders</span></div>
-        <div class="sigrow"><span class="small muted">Sign inside the box.</span><button type="button" class="linkbtn" data-clear>Clear</button></div>
-      </div>
-      <div data-panel="scan" hidden class="stack" style="gap:12px">
-        <ol class="scan-steps">${SCAN_STEPS.map((x) => `<li>${x}</li>`).join('')}</ol>
-        <div class="alert alert-warn small" role="note"><b>After you finish:</b> ${DESTROY_NOTE}</div>
-        <button type="button" class="btn btn-teal" data-cam-open>Open the camera</button>
-        <div class="cam" data-cam hidden>
-          <div class="cam-view"><video playsinline muted autoplay></video><div class="cam-frame" aria-hidden="true"></div></div>
-          <div class="cam-status" role="status" aria-live="polite">Hold the phone over your signature so it sits inside the box.</div>
-          <div class="row-btns"><button type="button" class="btn btn-secondary" data-cam-close>Close camera</button><button type="button" class="btn btn-primary" data-cam-snap disabled>Capture now</button></div>
-        </div>
-        <label class="linkbtn scan-btn" data-filewrap><input type="file" accept="image/*" capture="environment" data-file><span data-label>Camera not working? Take or choose a photo instead</span></label>
-        <div data-out></div>
-      </div>
-    </div>`;
-  const tPanel = box.querySelector('[data-panel=touch]'), sPanel = box.querySelector('[data-panel=scan]');
-  pad = SigPad(box.querySelector('canvas'), box.querySelector('.sigbox'));
-  box.querySelector('[data-clear]').addEventListener('click', () => pad.clear());
-  function show(m) {
-    if (m !== 'scan' && camOn) stopCam();
-    method = m;
-    tPanel.hidden = m !== 'touch'; sPanel.hidden = m !== 'scan';
-    box.querySelectorAll('.sigtabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.m === m)));
-  }
-  box.querySelectorAll('.sigtabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.m)));
-  show(method);
-  const out = box.querySelector('[data-out]');
-  // ── Live camera: watches for dark ink on white paper inside the box and captures it automatically ──
-  const cam = box.querySelector('[data-cam]'), video = cam.querySelector('video'), status = cam.querySelector('.cam-status'), snap = box.querySelector('[data-cam-snap]');
-  let stream = null, timer = 0, goodRun = 0;
+// Camera scanner: live camera with a guide box that captures dark ink on a light
+// background automatically, plus a photo fallback. Calls onResult(pngDataUrl).
+function mountScanner(el, { openLabel = 'Open the camera', holdText = 'Hold the phone over the signature so it sits inside the box.', resultText = 'This is how the signature will look. If it is not clear, capture it again.', onResult = () => {} } = {}) {
+  el.innerHTML = `
+    <button type="button" class="btn btn-teal" data-cam-open>${esc(openLabel)}</button>
+    <div class="cam" data-cam hidden>
+      <div class="cam-view"><video playsinline muted autoplay></video><div class="cam-frame" aria-hidden="true"></div></div>
+      <div class="cam-status" role="status" aria-live="polite">${esc(holdText)}</div>
+      <div class="row-btns"><button type="button" class="btn btn-secondary" data-cam-close>Close camera</button><button type="button" class="btn btn-primary" data-cam-snap disabled>Capture now</button></div>
+    </div>
+    <label class="linkbtn scan-btn"><input type="file" accept="image/*" capture="environment" data-file><span data-label>Camera not working? Take or choose a photo instead</span></label>
+    <div data-out></div>`;
+  const openBtn = el.querySelector('[data-cam-open]'), out = el.querySelector('[data-out]');
+  const cam = el.querySelector('[data-cam]'), video = cam.querySelector('video'), status = cam.querySelector('.cam-status'), snap = el.querySelector('[data-cam-snap]');
+  let stream = null, timer = 0, goodRun = 0, on = false;
   const FRAME_W = 0.84, FRAME_RATIO = 3; // box is 84% of the picture's width, 3 times as wide as it is tall
   function frameRect() {
     const vw = video.videoWidth, vh = video.videoHeight;
@@ -549,21 +559,22 @@ function mountSignature(box, methods = { touch: true, scan: false }) {
     const f = cam.querySelector('.cam-frame');
     f.style.width = `${(w / video.videoWidth) * 100}%`; f.style.height = `${(h / video.videoHeight) * 100}%`;
   }
-  function stopCam() {
-    camOn = false;
+  function stop() {
+    on = false;
     clearInterval(timer); timer = 0; goodRun = 0;
     if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
-    video.srcObject = null; cam.hidden = true;
-    box.querySelector('[data-cam-open]').hidden = false;
+    video.srcObject = null; cam.hidden = true; openBtn.hidden = false;
+  }
+  function showResult(png) {
+    out.innerHTML = `<div class="stack" style="gap:8px"><span class="small muted">${esc(resultText)}</span><img class="sig-img big" src="${png}" alt="Captured signature"></div>`;
+    openBtn.textContent = 'Capture it again';
+    onResult(png);
   }
   function capture() {
     try {
       const [x0, y0, w, h] = frameRect();
-      scanned = inkFromImage(video, video.videoWidth, video.videoHeight, x0, y0, w, h, 1600);
-      stopCam();
-      out.innerHTML = `<div class="stack" style="gap:8px"><span class="small muted">This is how your signature will look. If it's not clear, open the camera and capture it again.</span>
-        <img class="sig-img big" src="${scanned}" alt="Your scanned signature"></div>`;
-      box.querySelector('[data-cam-open]').textContent = 'Capture it again';
+      const png = inkFromImage(video, video.videoWidth, video.videoHeight, x0, y0, w, h, 1600);
+      stop(); showResult(png);
     } catch (err) { status.textContent = err.message; status.className = 'cam-status bad'; goodRun = 0; }
   }
   function checkFrame() {
@@ -571,8 +582,7 @@ function mountSignature(box, methods = { touch: true, scan: false }) {
     try {
       const [x0, y0, w, h] = frameRect();
       inkFromImage(video, video.videoWidth, video.videoHeight, x0, y0, w, h, 420, true);
-      goodRun++;
-      snap.disabled = false;
+      goodRun++; snap.disabled = false;
       status.className = 'cam-status good';
       status.textContent = goodRun >= 3 ? 'Signature found. Capturing…' : 'Signature found. Hold still…';
       if (goodRun >= 4) capture();
@@ -581,43 +591,142 @@ function mountSignature(box, methods = { touch: true, scan: false }) {
       status.className = 'cam-status bad'; status.textContent = err.message;
     }
   }
-  box.querySelector('[data-cam-open]').addEventListener('click', async () => {
+  openBtn.addEventListener('click', async () => {
     if (!navigator.mediaDevices?.getUserMedia) { out.innerHTML = '<div class="alert alert-error" role="alert">This browser can\'t open the camera here. Use "Take or choose a photo instead".</div>'; return; }
     out.innerHTML = '';
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     } catch {
-      out.innerHTML = '<div class="alert alert-error" role="alert">The camera could not be opened. Allow camera access for this page in your phone\'s settings, or use "Take or choose a photo instead".</div>';
+      out.innerHTML = '<div class="alert alert-error" role="alert">The camera could not be opened. Allow camera access for this page in your browser or phone settings, or use "Take or choose a photo instead".</div>';
       return;
     }
-    scanned = null; camOn = true;
+    on = true;
     video.srcObject = stream;
-    cam.hidden = false; box.querySelector('[data-cam-open]').hidden = true;
-    status.className = 'cam-status'; status.textContent = 'Hold the phone over your signature so it sits inside the box.';
+    cam.hidden = false; openBtn.hidden = true;
+    status.className = 'cam-status'; status.textContent = holdText;
     video.onloadedmetadata = () => { placeFrame(); video.play().catch(() => {}); };
     clearInterval(timer); timer = setInterval(checkFrame, 450);
   });
-  box.querySelector('[data-cam-close]').addEventListener('click', stopCam);
+  el.querySelector('[data-cam-close]').addEventListener('click', stop);
   snap.addEventListener('click', capture);
-  window.addEventListener('pagehide', () => { if (camOn) stopCam(); });
-  box.querySelector('[data-file]').addEventListener('change', async (e) => {
+  window.addEventListener('pagehide', () => { if (on) stop(); });
+  el.querySelector('[data-file]').addEventListener('change', async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
-    scanned = null;
-    out.innerHTML = '<div class="alert alert-info" role="status">Checking your photo…</div>';
-    try {
-      scanned = await processScan(f);
-      out.innerHTML = `<div class="stack" style="gap:8px"><span class="small muted">This is how your signature will look. If it's not clear, take the photo again.</span>
-        <img class="sig-img big" src="${scanned}" alt="Your scanned signature"></div>`;
-      box.querySelector('[data-label]').textContent = 'Take or choose the photo again';
-    } catch (err) {
-      out.innerHTML = `<div class="alert alert-error" role="alert">${esc(err.message)}</div>`;
-    }
+    out.innerHTML = '<div class="alert alert-info" role="status">Checking the photo…</div>';
+    try { showResult(await processScan(f)); }
+    catch (err) { out.innerHTML = `<div class="alert alert-error" role="alert">${esc(err.message)}</div>`; }
   });
+  return { stop, get on() { return on; } };
+}
+
+// Signature capture for the signing pages: touch, scan, or a choice of both,
+// depending on what the developer has switched on for the trust.
+function mountSignature(box, methods = { touch: true, scan: false }) {
+  const both = methods.touch && methods.scan;
+  let method = methods.touch ? 'touch' : 'scan', scanned = null;
+  box.innerHTML = `
+    <div class="field" style="gap:10px"><span id="sigLbl">Signature</span>
+      ${both ? `<div class="sigtabs" role="tablist" aria-label="How to give your signature">
+        <button type="button" role="tab" data-m="touch" aria-selected="true">Sign on this screen</button>
+        <button type="button" role="tab" data-m="scan" aria-selected="false">Scan from paper</button></div>` : ''}
+      <div data-panel="touch" ${methods.touch ? '' : 'hidden'}>
+        <div class="sigbox"><canvas aria-labelledby="sigLbl" role="img"></canvas><span class="hint">Sign here with your finger, as you sign on CD orders</span></div>
+        <div class="sigrow"><span class="small muted">Sign inside the box.</span><button type="button" class="linkbtn" data-clear>Clear</button></div>
+      </div>
+      <div data-panel="scan" hidden class="stack" style="gap:12px">
+        <ol class="scan-steps">${SCAN_STEPS.map((x) => `<li>${x}</li>`).join('')}</ol>
+        <div class="alert alert-warn small" role="note"><b>After you finish:</b> ${DESTROY_NOTE}</div>
+        <div class="stack" style="gap:12px" data-scanner></div>
+      </div>
+    </div>`;
+  const tPanel = box.querySelector('[data-panel=touch]'), sPanel = box.querySelector('[data-panel=scan]');
+  const pad = SigPad(box.querySelector('canvas'), box.querySelector('.sigbox'));
+  box.querySelector('[data-clear]').addEventListener('click', () => pad.clear());
+  const scanner = mountScanner(box.querySelector('[data-scanner]'), {
+    holdText: 'Hold the phone over your signature so it sits inside the box.',
+    resultText: "This is how your signature will look. If it's not clear, capture it again.",
+    onResult: (png) => { scanned = png; },
+  });
+  function show(m) {
+    if (m !== 'scan' && scanner.on) scanner.stop();
+    method = m;
+    tPanel.hidden = m !== 'touch'; sPanel.hidden = m !== 'scan';
+    box.querySelectorAll('.sigtabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.m === m)));
+  }
+  box.querySelectorAll('.sigtabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.m)));
+  show(method);
   return {
     get method() { return method; },
     get ready() { return method === 'touch' ? pad.inked : !!scanned; },
     missing() { return method === 'touch' ? 'Add your signature in the box.' : 'Scan your signature on paper with the camera first.'; },
     png() { return method === 'touch' ? pad.png() : scanned; },
   };
+}
+
+// ── Signature likeness, used to rank possible matches ───────────────────────
+// Turns a signature image into a short list of numbers describing its shape:
+// the ink is cropped, scaled into a 32 × 12 grid of darkness values, and
+// summarised by how the ink spreads across and down. Two signatures that look
+// alike give similar numbers. This only ranks; a person must compare by eye.
+const FEAT_W = 32, FEAT_H = 12, FEAT_LEN = FEAT_W * FEAT_H + FEAT_W + FEAT_H + 1;
+function sigFeatures(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error('Signature image could not be read.'));
+    img.onload = () => {
+      const W = img.naturalWidth, H = img.naturalHeight;
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const x = c.getContext('2d', { willReadFrequently: true });
+      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, W, H).data;
+      let minX = W, minY = H, maxX = -1, maxY = -1;
+      for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) {
+        const o = (y * W + i) * 4;
+        if (0.299 * d[o] + 0.587 * d[o + 1] + 0.114 * d[o + 2] < 140) { if (i < minX) minX = i; if (i > maxX) maxX = i; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+      }
+      if (maxX < 0) return reject(new Error('No ink found in the signature.'));
+      const bw = maxX - minX + 1, bh = maxY - minY + 1;
+      const g = document.createElement('canvas'); g.width = FEAT_W; g.height = FEAT_H;
+      const gx = g.getContext('2d', { willReadFrequently: true });
+      gx.fillStyle = '#fff'; gx.fillRect(0, 0, FEAT_W, FEAT_H);
+      gx.imageSmoothingQuality = 'high';
+      gx.drawImage(c, minX, minY, bw, bh, 0, 0, FEAT_W, FEAT_H);
+      const gd = gx.getImageData(0, 0, FEAT_W, FEAT_H).data;
+      const grid = [], cols = new Array(FEAT_W).fill(0), rows = new Array(FEAT_H).fill(0);
+      for (let y = 0; y < FEAT_H; y++) for (let i = 0; i < FEAT_W; i++) {
+        const o = (y * FEAT_W + i) * 4, v = 1 - (0.299 * gd[o] + 0.587 * gd[o + 1] + 0.114 * gd[o + 2]) / 255;
+        grid.push(v); cols[i] += v; rows[y] += v;
+      }
+      const norm = (a) => { const m = Math.max(...a, 1e-6); return a.map((v) => v / m); };
+      const aspect = Math.min(1, (bw / bh) / 8);
+      resolve([...norm(grid), ...norm(cols), ...norm(rows), aspect].map((v) => Math.round(v * 1000) / 1000));
+    };
+    img.src = dataUrl;
+  });
+}
+// Likeness between two feature lists, from 0 (unlike) to 1 (identical shape).
+function sigLikeness(a, b) {
+  if (!a || !b || a.length !== FEAT_LEN || b.length !== FEAT_LEN) return 0;
+  const cos = (from, to) => {
+    let ab = 0, aa = 0, bb = 0;
+    for (let i = from; i < to; i++) { ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; }
+    return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
+  };
+  const gridSim = cos(0, FEAT_W * FEAT_H);
+  const colSim = cos(FEAT_W * FEAT_H, FEAT_W * FEAT_H + FEAT_W);
+  const rowSim = cos(FEAT_W * FEAT_H + FEAT_W, FEAT_LEN - 1);
+  const aspectSim = 1 - Math.min(1, Math.abs(a[FEAT_LEN - 1] - b[FEAT_LEN - 1]) * 2.5);
+  return Math.max(0, 0.5 * gridSim + 0.25 * colSim + 0.1 * rowSim + 0.15 * aspectSim);
+}
+
+// Swaps a job title text box for a drop-down of the developer's list.
+// With no list set up yet, the text box stays.
+function useJobTitleList(id, titles, current = '') {
+  const el = $(id);
+  if (!el || !titles || !titles.length || el.tagName === 'SELECT') return;
+  const sel = document.createElement('select');
+  sel.id = id; sel.required = true;
+  sel.innerHTML = '<option value="">Choose your job title</option>' + titles.map((t) => `<option value="${esc(t)}"${t === current ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  el.replaceWith(sel);
 }
