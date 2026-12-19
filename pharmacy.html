@@ -39,8 +39,14 @@
     </section>
     <section class="stack" style="gap:14px" aria-labelledby="fH">
       <div class="sec-head"><h2 id="fH">Leaver flags</h2><span class="badge-lg amber" id="fCount"></span></div>
-      <p class="muted small" style="margin:0">They stay authorised until you remove them or keep them on the list.</p>
+      <p class="muted small" style="margin:0">They are shown as not authorised from the moment they were flagged. Remove them, or keep them on the list if the flag was wrong.</p>
       <section class="card"><div class="table-wrap" id="flags"><div class="empty">Loading…</div></div></section>
+    </section>
+    <section class="stack" style="gap:14px" aria-labelledby="rjH">
+      <div class="sec-head"><h2 id="rjH">Rejected</h2><span class="badge-lg" id="rjCount" style="background:#e7edf6;color:var(--navy)"></span></div>
+      <p class="muted small" style="margin:0">Everyone pharmacy has rejected, with the reason and who rejected them. Kept for <span data-keep></span> years.</p>
+      <form id="rjForm" class="filters" novalidate><label class="field" style="flex:2 1 260px">Search<input id="rjQ" type="search" placeholder="Name, email, ward, registration number or who rejected"></label><button class="btn btn-secondary" type="submit">Search</button></form>
+      <section class="card"><div class="table-wrap" id="rejected"><div class="empty">Loading…</div></div></section>
     </section>
   </section>
 
@@ -153,19 +159,6 @@
     </section>
   </section>
 
-  <!-- Admin: audit -->
-  <section class="panel stack" style="gap:20px" id="p-audit" hidden>
-    <div class="title"><h1>Audit trail</h1><p class="muted">Every change, newest first. Kept for <span data-keep></span> years.</p></div>
-    <form id="aForm" class="filters" novalidate>
-      <label class="field">From<input id="aFrom" type="date"></label>
-      <label class="field">To<input id="aTo" type="date"></label>
-      <label class="field" style="flex:2 1 240px">Filter<input id="aQ" type="search" placeholder="Name, ward or action, e.g. Removed"></label>
-      <button class="btn btn-secondary" type="submit">Filter</button>
-      <button class="btn btn-teal" type="button" id="aExport">Download CSV</button>
-    </form>
-    <section class="card"><div class="table-wrap" id="audit"><div class="empty">Loading…</div></div></section>
-  </section>
-
   <!-- Admin: advanced functions -->
   <section class="panel stack" style="gap:20px" id="p-advanced" hidden>
     <div class="title"><h1>Advanced functions</h1></div>
@@ -208,7 +201,7 @@
     ['overview', 'Overview', true], ['todo', 'To do', APPROVER], ['lists', 'Wards', true], ['people', 'People', true],
   ].filter((t) => t[2]);
   const LEAD_ROLES = ['matron', 'ward_manager'];
-  const ADMIN = GOV ? [['accounts', 'Accounts'], ['codes', 'Sites, wards and codes'], ['settings', 'Settings'], ['audit', 'Audit trail'], ['removed', 'Removed records'], ['advanced', 'Advanced functions']] : [];
+  const ADMIN = GOV ? [['accounts', 'Accounts'], ['codes', 'Sites, wards and codes'], ['settings', 'Settings'], ['removed', 'Removed records'], ['advanced', 'Advanced functions']] : [];
   const PANELS = [...MAIN.map((t) => t[0]), ...ADMIN.map((t) => t[0]), 'ward'];
   $('tabs').innerHTML = MAIN.map(([id, label]) => `<button type="button" data-tab="${id}" aria-current="false">${label}${id === 'todo' ? ' <span class="badge" id="b-todo"></span>' : ''}</button>`).join('')
     + (ADMIN.length ? `<div class="admin-menu"><button type="button" id="adminBtn" aria-haspopup="true" aria-expanded="false" aria-current="false">Admin <span aria-hidden="true">▾</span></button>
@@ -253,7 +246,7 @@
       GOV && { n: o.managersToCheck, label: 'matrons or ward managers to check', hint: 'Their account switches on once you verify them', go: 'todo', tone: 'navy' },
       APPROVER && { n: o.flags, label: 'leaver flags', hint: 'Wards say these people have left', go: 'todo', tone: 'amber' },
       { n: o.wardsOverdue + o.wardsNever, label: 'wards overdue', hint: `${o.wardsNever} never reviewed`, go: 'lists', filter: 'overdue', tone: 'red' },
-      { n: o.wardsNoManager, label: 'wards with no manager', hint: GOV ? 'Invite one from Admin → Accounts' : 'Pharmacy governance invites managers', go: 'lists', filter: 'nomgr', tone: 'red' },
+      { n: o.wardsNoManager, label: 'wards with no manager', hint: GOV ? 'Open the ward to assign or invite one' : 'Pharmacy governance assigns them', go: 'lists', filter: 'nomgr', tone: 'red' },
     ].filter(Boolean);
     const open = items.filter((x) => x.n > 0);
     $('attention').innerHTML = open.length
@@ -266,7 +259,20 @@
   };
 
   // ── To do ──
-  loaders.todo = async () => { await Promise.all([loaders.queue(), loaders.flags()]); refreshBadge(); };
+  loaders.todo = async () => { await Promise.all([loaders.queue(), loaders.flags(), loaders.rejected()]); refreshBadge(); };
+  loaders.rejected = async () => {
+    let items;
+    try { ({ items } = await api('rejected-list', { q: $('rjQ').value })); } catch (err) { $('rejected').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+    $('rjCount').textContent = items.length;
+    $('rejected').innerHTML = items.length ? `<table class="t tstack"><thead><tr><th scope="col" style="width:22%">Person</th><th scope="col" style="width:16%">Ward</th><th scope="col" style="width:30%">Reason</th><th scope="col" style="width:16%">Rejected by</th><th scope="col" style="width:16%">Outcome</th></tr></thead><tbody>
+      ${items.map((x) => `<tr><th scope="row">${esc(x.name || x.email)}<span class="sub">${esc(x.email || '')}${x.pin ? ` · ${esc(x.pin)}` : ''}</span>${x.managerSignup ? '<span class="sub">Matron or ward manager sign-up</span>' : ''}</th>
+        <td data-l="Ward">${esc(x.ward || '—')}<span class="sub">${esc(x.site || '')}</span></td>
+        <td data-l="Reason">${esc(x.reason)}</td>
+        <td data-l="Rejected by">${esc(x.by)}<span class="sub">${esc(x.byRole)}${x.byRole ? ' · ' : ''}${fmtDateTime(x.at)}</span></td>
+        <td data-l="Outcome">${x.resent ? '<span class="pill pill-amber">New link sent to correct</span>' : '<span class="pill pill-red">Rejected, final</span>'}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty">No one has been rejected.</div>';
+  };
+  $('rjForm').addEventListener('submit', (e) => { e.preventDefault(); loaders.rejected(); });
 
   // ── Wards ──
   let wards = [], months = 6;
@@ -311,6 +317,28 @@
     if (!managers.length) return '<p class="small faint" style="margin:0 0 10px">No matron or ward manager yet.</p>';
     return `<div class="mgr-strip"><span>Managed by:</span> ${managers.map((m) => `<span class="pill pill-mgr">${esc(m.name)} · ${esc(m.role || 'Ward Manager')}${m.approved ? '' : ' · waiting for checks'}</span>`).join(' ')}</div>`;
   }
+  // Governance: give this ward to a matron or ward manager who already has an account.
+  async function assignManager() {
+    const b = $('assignMgr');
+    let list;
+    try { ({ accounts: list } = await api('accounts')); } catch (err) { return toast(err.message); }
+    const w = wardData.ward;
+    const leads = list.filter((a) => LEAD_ROLES.includes(a.role) && a.active && !a.wardIds.includes(wardId))
+      .sort((x, y) => `${x.last_name} ${x.first_name}`.localeCompare(`${y.last_name} ${y.first_name}`));
+    if (!leads.length) return toast('There are no other matron or ward manager accounts. Invite one under Admin → Accounts.');
+    const wardName = (id) => structure.wards.find((x) => x.id === id)?.name;
+    if (!structure.wards.length) { try { await loadStructure(); } catch { /* names are optional */ } }
+    const o = await dialog({ title: `Assign a matron or ward manager to ${w.name}`, intro: 'Choose someone who already has an account. This ward is added to the wards they manage, and they go on its signatory list as authorised, using the signature and Professional Registration Number already checked.', fields: [
+      { id: 'id', type: 'select', label: 'Matron or ward manager', options: leads.map((a) => ({ value: a.id, label: [`${a.first_name} ${a.last_name}`, ROLE_LABEL[a.role], a.wardIds.map(wardName).filter(Boolean).join(', '), a.approved ? '' : 'waiting for checks'].filter(Boolean).join(' · ') })), value: leads[0].id },
+    ], confirm: 'Assign' });
+    if (!o) return;
+    const a = leads.find((x) => x.id === o.id);
+    let out;
+    if (await run(b, async () => { out = await api('set-wards', { id: a.id, wardIds: [...a.wardIds, wardId] }); })) {
+      toast(`${a.first_name} ${a.last_name} now manages ${w.name}${out.signed ? (a.approved ? ' and is authorised on its list' : ', waiting for your checks') : ''}.`);
+      loaders.ward();
+    }
+  }
   // A read-only table of a ward's people (used by Find a signatory).
   function peopleTable(rows) {
     return rows.length ? `<table class="t tstack"><thead><tr><th scope="col" style="width:26%">Name</th><th scope="col" style="width:20%">Job title</th><th scope="col" style="width:26%">Signature</th><th scope="col" style="width:28%">Status</th></tr></thead><tbody>
@@ -337,7 +365,8 @@
       : '<div class="empty">No reviews yet.</div>';
     const rows = wardData.rows;
     $('wCounts').textContent = `${rows.filter((r) => r.authorised).length} authorised`;
-    $('wMgrs').innerHTML = managerStrip(wardData.managers);
+    $('wMgrs').innerHTML = managerStrip(wardData.managers) + (GOV ? `<div class="actions" style="margin:-2px 0 12px"><button class="btn btn-secondary btn-sm" type="button" id="assignMgr">${wardData.managers.length ? 'Assign another matron or ward manager' : 'Assign a matron or ward manager'}</button></div>` : '');
+    $('assignMgr')?.addEventListener('click', assignManager);
     $('wList').innerHTML = rows.length ? `<table class="t tstack"><thead><tr><th scope="col" style="width:22%">Name</th><th scope="col" style="width:18%">Job title</th><th scope="col" style="width:22%">Signature</th><th scope="col" style="width:20%">Status</th><th scope="col" style="width:18%">Action</th></tr></thead><tbody>
       ${rows.map((r) => {
         const acts = rowOptions(r).length ? [`<button class="btn btn-secondary btn-sm" data-manage-row="${r.id}">Manage</button>`] : [];
@@ -429,7 +458,7 @@
     let items;
     try { ({ items } = await api('queue')); } catch (err) { $('queue').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
     $('qCount').textContent = items.length || '';
-    $('queue').innerHTML = items.length ? items.map((r) => `<article class="item">
+    $('queue').innerHTML = items.length ? items.map((r) => `<article class="item"${r.managerSignup ? ' data-mgr="1"' : ''}>
       <div class="who">
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h2 style="margin:0">${esc(r.fullName)}</h2>
           ${r.managerSignup ? '<span class="pill pill-navy">Matron or ward manager sign-up</span>' : ''}
@@ -447,8 +476,8 @@
       <div class="sig">
         <span class="kvs"><span>Signature</span></span>
         ${sigImg(r.signature, r.fullName, 'sig-img big')}
-        <label class="check box"><input type="checkbox" data-pin="${r.id}"><span>I have checked this name and Professional Registration Number on the <a href="https://www.nmc.org.uk/registration/search-the-register/" target="_blank" rel="noopener">NMC register</a> (or <a href="https://www.hcpc-uk.org/check-the-register/" target="_blank" rel="noopener">HCPC register</a>) and they match.</span></label>
-        <div class="actions"><button class="btn btn-green" data-verify="${r.id}">Confirm and verify</button><button class="btn btn-secondary" style="color:var(--red);border-color:var(--red)" data-reject="${r.id}">Reject with reason</button></div>
+        <label class="check box"><input type="checkbox" data-pin="${r.id}"><span>I have checked this name and Professional Registration Number on the <a href="https://www.nmc.org.uk/registration/search-the-register/" target="_blank" rel="noopener">NMC register</a>, <a href="https://www.hcpc-uk.org/check-the-register/" target="_blank" rel="noopener">HCPC register</a> or <a href="https://www.pharmacyregulation.org/registers" target="_blank" rel="noopener">GPhC register</a>, as appropriate, and they match.</span></label>
+        <div class="actions"><button class="btn btn-green" data-verify="${r.id}">Confirm and verify</button><button class="btn btn-secondary" style="color:var(--red);border-color:var(--red)" data-reject="${r.id}">Reject</button></div>
       </div></article>`).join('') : '<section class="card"><div class="empty">Nothing waiting. New signatories appear here once they have completed their link.</div></section>';
   };
   $('queue').addEventListener('click', async (e) => {
@@ -458,9 +487,18 @@
       if (!box.checked) return toast('Tick the box once you have checked the name and Professional Registration Number.');
       if (await run(v, () => api('verify', { rowId: v.dataset.verify, pinChecked: true }), 'Verified')) loaders.queue();
     } else if (x) {
-      const o = await dialog({ title: 'Reject this signatory', intro: `They are not added to the list. The record is kept for ${KEEP_YEARS} years.`, fields: [{ id: 'reason', type: 'textarea', label: 'Reason', required: true }], confirm: 'Reject', danger: true });
+      const card = x.closest('article');
+      const mgr = card?.dataset.mgr === '1';
+      // Signatories: final, or a new link to correct their details. Matron or ward manager sign-ups: final only.
+      const how = mgr ? 'final' : await choose({ title: 'Reject this signatory', intro: 'Choose what happens next. Either way the rejection, the reason and your name are recorded in the rejected list.', options: [
+        { value: 'resend', label: 'Reject and send a new link to correct', hint: 'They get an email saying what to correct, and a new one-time link. They come back to this queue when they resubmit. A wrong name can only be fixed by pharmacy governance.' },
+        { value: 'final', label: 'Reject, final', hint: 'No new link. They are not added to this ward, and the ward cannot invite them again. Pharmacy can still invite them later if needed.', danger: true },
+      ] });
+      if (!how) return;
+      const resend = how === 'resend';
+      const o = await dialog({ title: resend ? 'What needs correcting?' : 'Reject, final', intro: resend ? 'This goes in their email and on their new link, so write it for them, for example "The registration number does not match the NMC register. Please check and enter it again."' : `They are not added to the list. The record is kept for ${KEEP_YEARS} years.`, fields: [{ id: 'reason', type: 'textarea', label: resend ? 'What to correct' : 'Reason', required: true, maxlength: 500 }], confirm: resend ? 'Reject and send link' : 'Reject', danger: !resend });
       if (!o) return;
-      if (await run(x, () => api('reject', { rowId: x.dataset.reject, reason: o.reason }), 'Rejected')) loaders.queue();
+      if (await run(x, () => api('reject', { rowId: x.dataset.reject, reason: o.reason, resend }), resend ? 'Rejected. New link sent to correct' : 'Rejected')) { loaders.queue(); loaders.rejected(); }
     }
   });
 
@@ -820,29 +858,6 @@
         <td data-l="Erased on"><b>${fmtDate(r.eraseAfter)}</b></td><td data-l="Status">${r.status === 'rejected' ? '<span class="pill pill-amber">Rejected</span>' : '<span class="pill pill-navy">Removed</span>'}</td></tr>`).join('')}</tbody></table>`
       : '<div class="empty">No removed records.</div>';
   };
-
-  // ── Audit ──
-  loaders.audit = async () => {
-    let items;
-    try { ({ items } = await api('audit', { q: $('aQ').value, from: $('aFrom').value || undefined, to: $('aTo').value || undefined })); } catch (err) { $('audit').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
-    $('audit').innerHTML = items.length ? `<table class="t tstack"><thead><tr><th scope="col" style="width:15%">When</th><th scope="col" style="width:18%">Who</th><th scope="col" style="width:20%">Action</th><th scope="col" style="width:17%">Ward</th><th scope="col" style="width:30%">About</th></tr></thead><tbody>
-      ${items.map((a) => `<tr><td data-l="When">${fmtDateTime(a.at)}</td><td data-l="Who">${esc(a.actor_name)}<span class="sub">${esc(ROLE_LABEL[a.actor_role] || (a.actor_role === 'signatory' ? 'Signatory' : a.actor_role))}</span></td>
-        <td data-l="Action">${esc(a.action)}</td><td data-l="Ward">${esc(a.ward_name || '—')}</td><td data-l="About">${esc(a.subject_name || '')}${a.details ? `<span class="sub">${esc(a.details)}</span>` : ''}</td></tr>`).join('')}</tbody></table>`
-      : '<div class="empty">Nothing recorded yet.</div>';
-  };
-  $('aForm').addEventListener('submit', (e) => { e.preventDefault(); loaders.audit(); });
-  // Downloads the filtered audit trail (up to 5,000 entries) as a CSV file for Excel.
-  $('aExport').addEventListener('click', () => run($('aExport'), async () => {
-    const { items } = await api('audit', { q: $('aQ').value, from: $('aFrom').value || undefined, to: $('aTo').value || undefined, export: true });
-    if (!items.length) throw new Error('Nothing to download for that filter.');
-    const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
-    const lines = [['When', 'Who', 'Role', 'Action', 'Ward', 'About', 'Details'].map(cell).join(',')]
-      .concat(items.map((a) => [fmtDateTime(a.at), a.actor_name, ROLE_LABEL[a.actor_role] || a.actor_role, a.action, a.ward_name, a.subject_name, a.details].map(cell).join(',')));
-    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob), link = document.createElement('a');
-    link.href = url; link.download = `audit-trail-${(me.trust?.name || 'trust').replace(/[^A-Za-z0-9]+/g, '-')}-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-  }, 'Audit trail downloaded'));
 
   // ── Settings ──
   loaders.settings = async () => {

@@ -1,6 +1,6 @@
 // Signatory Manager by ED&G™ — shared client code
 
-const APP_VERSION = '1.9.5';
+const APP_VERSION = '1.9.8';
 
 const SUPABASE_URL = 'https://cphiajzdvmykuiphguib.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_DfnjpPZpXhnneeQ4E9H2tQ_iCDxSX32';
@@ -56,9 +56,9 @@ function reviewPill(w) {
 }
 function statusPill(r) {
   if (r.trustSuspended) return '<span class="pill pill-red">Not authorised to order CDs</span>';
-  if (r.status === 'verified') return r.flaggedLeft
-    ? '<span class="pill pill-green">Authorised</span> <span class="pill pill-amber">Flagged as left · with pharmacy</span>'
-    : '<span class="pill pill-green">Authorised</span>';
+  // Flagged as left is not authorised from the moment it is flagged.
+  if (r.flaggedLeft && ['verified', 'suspended'].includes(r.status)) return '<span class="pill pill-red">Not authorised · flagged as left</span><span class="sub">Pharmacy to remove</span>';
+  if (r.status === 'verified') return '<span class="pill pill-green">Authorised</span>';
   if (r.status === 'pending') return '<span class="pill pill-teal">Awaiting pharmacy</span>';
   if (r.status === 'invited') return '<span class="pill pill-navy">Link sent · not completed</span>';
   if (r.status === 'suspended') return '<span class="pill pill-red">Not authorised (suspended on this ward)</span>';

@@ -68,6 +68,7 @@
       $('fullName').value = l.fullName; $('pin').value = l.pin; $('jobTitle').value = l.jobTitle;
       useJobTitleList('jobTitle', l.jobTitles, l.jobTitle);
       if (l.nameLocked) { $('fullName').readOnly = true; $('fullName').classList.add('locked'); $('nameNote').hidden = false; }
+      if (l.correction) showAlert('alert', `Pharmacy could not accept your last submission. What needs correcting: ${l.correction}`);
       needsCode = !!l.needsCode; $('codeField').hidden = !needsCode;
       $('form').hidden = false;
       cap = mountSignature($('sigCap'), l.methods || { touch: true, scan: false });

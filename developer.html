@@ -34,6 +34,18 @@
     <div id="jobTitles" class="jt-list"><span class="faint small">Loading…</span></div>
   </section>
   <div id="trusts" class="stack" style="gap:24px"><div class="empty">Loading…</div></div>
+  <section class="card stack" style="gap:14px" aria-labelledby="auH">
+    <div><h2 id="auH">Audit trail</h2><span class="small muted">Every change in one trust, newest first. Only you can see this. Kept for <span data-keep></span> years.</span></div>
+    <form id="aForm" class="filters" novalidate>
+      <label class="field">Trust<select id="aTrust"></select></label>
+      <label class="field">From<input id="aFrom" type="date"></label>
+      <label class="field">To<input id="aTo" type="date"></label>
+      <label class="field" style="flex:2 1 220px">Filter<input id="aQ" type="search" placeholder="Name, ward or action, e.g. Removed"></label>
+      <button class="btn btn-secondary" type="submit">Show</button>
+      <button class="btn btn-teal" type="button" id="aExport">Download CSV</button>
+    </form>
+    <div class="table-wrap" id="audit"><div class="empty">Choose a trust and press Show.</div></div>
+  </section>
 </main>
 <footer class="app-footer" data-footer></footer>
 <script src="vendor/supabase.min.js"></script>
@@ -43,10 +55,45 @@
 (async () => {
   await requirePage('developer');
   const dev = (action, body = {}) => callFn('app', { action, ...body });
+  document.querySelectorAll('[data-keep]').forEach((x) => { x.textContent = KEEP_YEARS; });
   let D = { trusts: [], sites: [], wards: [], governance: [] };
+
+  // ── Audit trail: developer only, one trust at a time ──
+  const auditBody = (extra = {}) => ({ trustId: $('aTrust').value, q: $('aQ').value, from: $('aFrom').value || undefined, to: $('aTo').value || undefined, ...extra });
+  function fillAuditTrusts() {
+    const keep = $('aTrust').value;
+    $('aTrust').innerHTML = D.trusts.length ? D.trusts.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('') : '<option value="">No trusts yet</option>';
+    if (keep && D.trusts.some((t) => t.id === keep)) $('aTrust').value = keep;
+  }
+  async function loadAudit() {
+    if (!$('aTrust').value) return;
+    let items;
+    try { ({ items } = await dev('audit', auditBody())); } catch (err) { $('audit').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+    $('audit').innerHTML = items.length ? `<table class="t tstack"><thead><tr><th scope="col" style="width:15%">When</th><th scope="col" style="width:18%">Who</th><th scope="col" style="width:20%">Action</th><th scope="col" style="width:17%">Ward</th><th scope="col" style="width:30%">About</th></tr></thead><tbody>
+      ${items.map((a) => `<tr><td data-l="When">${fmtDateTime(a.at)}</td><td data-l="Who">${esc(a.actor_name)}<span class="sub">${esc(ROLE_LABEL[a.actor_role] || (a.actor_role === 'signatory' ? 'Signatory' : a.actor_role))}</span></td>
+        <td data-l="Action">${esc(a.action)}</td><td data-l="Ward">${esc(a.ward_name || '—')}</td><td data-l="About">${esc(a.subject_name || '')}${a.details ? `<span class="sub">${esc(a.details)}</span>` : ''}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty">Nothing recorded for that filter.</div>';
+  }
+  $('aForm').addEventListener('submit', (e) => { e.preventDefault(); loadAudit(); });
+  $('aTrust').addEventListener('change', loadAudit);
+  // Downloads the filtered audit trail (up to 5,000 entries) as a CSV file for Excel.
+  $('aExport').addEventListener('click', () => run($('aExport'), async () => {
+    if (!$('aTrust').value) throw new Error('Choose a trust.');
+    const { items } = await dev('audit', auditBody({ export: true }));
+    if (!items.length) throw new Error('Nothing to download for that filter.');
+    const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
+    const lines = [['When', 'Who', 'Role', 'Action', 'Ward', 'About', 'Details'].map(cell).join(',')]
+      .concat(items.map((a) => [fmtDateTime(a.at), a.actor_name, ROLE_LABEL[a.actor_role] || a.actor_role, a.action, a.ward_name, a.subject_name, a.details].map(cell).join(',')));
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const tname = D.trusts.find((t) => t.id === $('aTrust').value)?.name || 'trust';
+    const url = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = url; link.download = `audit-trail-${tname.replace(/[^A-Za-z0-9]+/g, '-')}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }, 'Audit trail downloaded'));
 
   async function load() {
     try { D = await dev('dev-trusts'); } catch (err) { $('trusts').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+    fillAuditTrusts();
     $('trusts').innerHTML = D.trusts.length ? D.trusts.map((t) => {
       const sites = D.sites.filter((s) => s.trust_id === t.id);
       const gov = D.governance.filter((g) => g.trust_id === t.id);

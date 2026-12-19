@@ -68,6 +68,7 @@
   }
 
   async function load() {
+    reviewing = false;
     try { data = await api('ward-list', { wardId }); }
     catch (err) { $('list').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
     const w = data.ward;
@@ -85,26 +86,7 @@
       <button class="btn ${cls === 'red' ? 'btn-danger' : 'btn-primary'}" type="button" id="reviewBtn">Start review</button></div>`;
     $('reviewBtn').addEventListener('click', review);
 
-    const rows = data.rows;
-    const auth = rows.filter((r) => r.authorised).length;
-    $('counts').textContent = `${auth} authorised · ${rows.filter((r) => r.status === 'pending').length} awaiting pharmacy · ${rows.filter((r) => r.status === 'invited').length} link${rows.filter((r) => r.status === 'invited').length === 1 ? '' : 's'} sent`;
-    if (!rows.length) { $('list').innerHTML = '<div class="empty">No one is on this list yet. Invite your staff by email.</div>'; }
-    else {
-      $('list').innerHTML = `<table class="t tstack"><thead><tr><th scope="col" style="width:26%">Name</th><th scope="col" style="width:24%">Job title</th><th scope="col" style="width:30%">Status</th><th scope="col" style="width:20%">Action</th></tr></thead><tbody>
-        ${rows.map((r) => {
-          const acts = [];
-          if (['verified', 'suspended'].includes(r.status) && !r.trustSuspended) acts.push(r.flaggedLeft
-            ? `<button class="btn btn-secondary btn-sm" data-act="unflag" data-id="${r.id}">Undo flag</button>`
-            : `<button class="btn btn-secondary btn-sm" style="color:var(--red)" data-act="flag-left" data-id="${r.id}">Flag as left</button>`);
-          if (r.status === 'invited') acts.push(`<button class="btn btn-secondary btn-sm" data-act="resend-link" data-id="${r.id}">Resend link</button>`,
-            `<button class="linkbtn danger" data-act="cancel-invite" data-id="${r.id}">Cancel</button>`);
-          if (['verified', 'pending'].includes(r.status) && !r.trustSuspended) acts.push(`<button class="linkbtn" data-act="resign" data-id="${r.id}">Ask to sign again</button>`);
-          return `<tr><th scope="row">${esc(r.fullName || r.email)}${r.fullName ? `<span class="sub">${esc(r.email)}</span>` : ''}</th>
-            <td data-l="Job title">${esc(r.jobTitle || 'Not yet completed')}</td>
-            <td data-l="Status">${statusPill(r)}${r.status === 'invited' ? `<span class="sub">Sent ${fmtDate(r.invitedAt)}</span>` : ''}</td>
-            <td data-l="Action"><div class="actions">${acts.join('') || '<span class="faint">—</span>'}</div></td></tr>`;
-        }).join('')}</tbody></table>`;
-    }
+    drawList();
     $('history').innerHTML = data.reviews.length
       ? data.reviews.map((v) => `<div style="display:flex;justify-content:space-between;gap:8px"><span>${fmtDateTime(v.reviewed_at)}</span><span class="muted">${esc(v.reviewed_by_name)} · ${v.kept} kept${v.flagged ? `, ${v.flagged} flagged` : ''}${v.declaration ? ' · declaration signed' : ''}</span></div>`).join('')
       : '<span class="faint">No reviews yet.</span>';
@@ -117,9 +99,9 @@
     const name = r.fullName || r.email;
     const act = b.dataset.act;
     if (act === 'flag-left') {
-      const ok = await dialog({ title: 'Flag as no longer on this ward', intro: `${esc(name)} stays authorised until pharmacy processes the flag.`, confirm: 'Flag as left', danger: true });
+      const ok = await dialog({ title: 'Flag as no longer on this ward', intro: `${esc(name)} is shown as not authorised to order CDs straight away. Pharmacy then removes them from the list. You can undo this until pharmacy has removed them.`, confirm: 'Flag as left', danger: true });
       if (!ok) return;
-      if (await run(b, () => api('flag-left', { rowId: r.id }), 'Flagged for pharmacy')) load();
+      if (await run(b, () => api('flag-left', { rowId: r.id }), 'Flagged as left: now not authorised')) load();
     } else if (act === 'unflag') {
       if (await run(b, () => api('unflag', { rowId: r.id }), 'Flag withdrawn')) load();
     } else if (act === 'resend-link') {
@@ -136,22 +118,65 @@
   });
 
   const REVIEW_DECLARATION = 'I confirm I have checked every person on this list, and only staff who currently work on this ward and are authorised to order controlled drugs remain on it.';
-  async function review() {
-    const people = data.rows.filter((r) => ['verified', 'suspended'].includes(r.status));
-    const out = await dialog({
-      title: `Review ${data.ward.name}`,
-      intro: people.length ? 'Untick anyone who no longer works on this ward. They are flagged for pharmacy to remove.' : 'There is no one on the list yet. You can still confirm the review.',
-      fields: [
-        ...(people.length ? [{ id: 'keep', type: 'checks', label: 'Still working on this ward', options: people.map((p) => ({ value: p.id, label: `${p.fullName || p.email}${p.jobTitle ? ` (${p.jobTitle})` : ''}` })), value: people.filter((p) => !p.flaggedLeft).map((p) => p.id) }] : []),
-        { id: 'declared', type: 'checkbox', label: `<b>Declaration.</b> ${esc(REVIEW_DECLARATION)}` },
-      ],
-      check: (v) => (v.declared ? '' : 'Tick the declaration to confirm the review.'),
-      confirm: 'Confirm review',
-    });
-    if (!out) return;
-    const keep = new Set(out.keep || []);
-    const leave = people.filter((p) => !keep.has(p.id)).map((p) => p.id);
-    if (await run($('reviewBtn'), () => api('submit-review', { wardId, leave, declared: out.declared === true }), 'Review recorded')) load();
+  // ── The list, and the review done in place on it ──
+  let reviewing = false;
+  const reviewable = (r) => ['verified', 'suspended'].includes(r.status) && !r.flaggedLeft && !r.hasAccount && !r.trustSuspended;
+  function drawList() {
+    const rows = data.rows;
+    const auth = rows.filter((r) => r.authorised).length;
+    $('counts').textContent = `${auth} authorised · ${rows.filter((r) => r.status === 'pending').length} awaiting pharmacy · ${rows.filter((r) => r.status === 'invited').length} link${rows.filter((r) => r.status === 'invited').length === 1 ? '' : 's'} sent`;
+    if (!rows.length) { $('list').innerHTML = '<div class="empty">No one is on this list yet. Invite your staff by email.</div>'; return; }
+    const head = reviewing
+      ? '<th scope="col" style="width:16%">Still working here?</th><th scope="col" style="width:28%">Name</th><th scope="col" style="width:22%">Job title</th><th scope="col" style="width:34%">Status</th>'
+      : '<th scope="col" style="width:26%">Name</th><th scope="col" style="width:24%">Job title</th><th scope="col" style="width:30%">Status</th><th scope="col" style="width:20%">Action</th>';
+    $('list').innerHTML = `${reviewing ? '<div class="alert alert-info" role="status" style="margin-bottom:10px"><b>Reviewing.</b> Tick everyone who still works on this ward. Anyone you leave unticked is flagged as left and shown as not authorised straight away. Matrons and ward managers are checked by pharmacy governance, not here.</div>' : ''}
+      <table class="t tstack"><thead><tr>${head}</tr></thead><tbody>
+      ${rows.map((r) => {
+        const name = `<th scope="row">${esc(r.fullName || r.email)}${r.fullName ? `<span class="sub">${esc(r.email)}</span>` : ''}${r.hasAccount ? '<span class="sub">Has a Signatory Manager account</span>' : ''}</th>`;
+        const job = `<td data-l="Job title">${esc(r.jobTitle || 'Not yet completed')}</td>`;
+        const status = `<td data-l="Status">${statusPill(r)}${r.status === 'invited' ? `<span class="sub">Sent ${fmtDate(r.invitedAt)}</span>` : ''}</td>`;
+        if (reviewing) {
+          const tick = reviewable(r)
+            ? `<label class="check" style="margin:0"><input type="checkbox" class="keep" value="${r.id}" aria-label="${esc(r.fullName || r.email)} still works here"><span>Yes</span></label>`
+            : `<span class="small faint">${r.hasAccount && ['verified', 'suspended'].includes(r.status) ? 'Pharmacy governance' : r.flaggedLeft ? 'Already flagged' : 'Not part of review'}</span>`;
+          return `<tr><td data-l="Still working here?">${tick}</td>${name}${job}${status}</tr>`;
+        }
+        const acts = [];
+        if (['verified', 'suspended'].includes(r.status) && !r.trustSuspended && !r.hasAccount) acts.push(r.flaggedLeft
+          ? `<button class="btn btn-secondary btn-sm" data-act="unflag" data-id="${r.id}">Undo flag</button>`
+          : `<button class="btn btn-secondary btn-sm" style="color:var(--red)" data-act="flag-left" data-id="${r.id}">Flag as left</button>`);
+        if (r.status === 'invited') acts.push(`<button class="btn btn-secondary btn-sm" data-act="resend-link" data-id="${r.id}">Resend link</button>`,
+          `<button class="linkbtn danger" data-act="cancel-invite" data-id="${r.id}">Cancel</button>`);
+        if (['verified', 'pending'].includes(r.status) && !r.trustSuspended) acts.push(`<button class="linkbtn" data-act="resign" data-id="${r.id}">Ask to sign again</button>`);
+        return `<tr>${name}${job}${status}<td data-l="Action"><div class="actions">${acts.join('') || '<span class="faint">—</span>'}</div></td></tr>`;
+      }).join('')}</tbody></table>
+      ${reviewing ? `<div class="stack" style="gap:12px;margin-top:16px">
+        <label class="check box"><input type="checkbox" id="declared"><span><b>Declaration.</b> ${esc(REVIEW_DECLARATION)}</span></label>
+        <div id="reviewAlert"></div>
+        <div class="actions"><button class="btn btn-primary" type="button" id="reviewConfirm">Confirm review</button><button class="btn btn-secondary" type="button" id="reviewCancel">Cancel</button><span class="small faint" id="reviewCount" style="align-self:center"></span></div>
+      </div>` : ''}`;
+    if (reviewing) {
+      const upd = () => {
+        const all = $('list').querySelectorAll('.keep'), on = [...all].filter((x) => x.checked).length;
+        $('reviewCount').textContent = `${on} still here · ${all.length - on} will be flagged as left`;
+      };
+      $('list').querySelectorAll('.keep').forEach((x) => x.addEventListener('change', upd)); upd();
+      $('reviewCancel').addEventListener('click', () => { reviewing = false; drawList(); setReviewBtn(); });
+      $('reviewConfirm').addEventListener('click', confirmReview);
+    }
+  }
+  function setReviewBtn() { const b = $('reviewBtn'); if (b) b.textContent = reviewing ? 'Reviewing…' : 'Start review'; if (b) b.disabled = reviewing; }
+  function review() {
+    reviewing = true; drawList(); setReviewBtn();
+    $('list').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  async function confirmReview() {
+    if (!$('declared').checked) return showAlert('reviewAlert', 'Tick the declaration to confirm the review.');
+    const all = [...$('list').querySelectorAll('.keep')];
+    const keep = all.filter((x) => x.checked).map((x) => x.value);
+    const leaving = all.length - keep.length;
+    if (leaving && !(await dialog({ title: `Flag ${leaving} ${leaving === 1 ? 'person' : 'people'} as left?`, intro: `Anyone not ticked is shown as not authorised straight away, and pharmacy removes them from the list. If someone was left unticked by mistake, choose Go back.`, confirm: 'Confirm review', cancel: 'Go back', danger: true }))) return;
+    if (await run($('reviewConfirm'), () => api('submit-review', { wardId, keep, declared: true }), 'Review recorded')) { reviewing = false; load(); }
   }
 
   // Matrons can invite ward managers to their own wards. Governance still checks them before their account works.
