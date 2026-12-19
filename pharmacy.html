@@ -164,13 +164,20 @@
     <div class="title"><h1>Advanced functions</h1></div>
     <section class="card stack" style="gap:16px" aria-labelledby="bulkH">
       <div><h2 id="bulkH">Mass invite to a ward</h2>
-        <p class="muted small" style="margin:4px 0 0">Choose the site, then the ward, and paste their work emails. Each person gets their own one-time link. Names are filled in from addresses like firstname.lastname@nhs.net; check them before sending, because people cannot change their name. Anyone already on the ward is skipped, and anyone who has already signed on another ward is added for pharmacy to verify, without an email. <b>Their email tells them to get the ward access code from their ward manager or matron, and they must enter it to sign.</b> Matrons and ward managers see the code on their ward page.</p></div>
+        <p class="muted small" style="margin:4px 0 0">Choose the site, then the ward, then paste their work emails or import a spreadsheet. Each person gets their own one-time link. Names are filled in from addresses like firstname.lastname@nhs.net; check them before sending, because people cannot change their name. Anyone already on the ward is skipped, and anyone who has already signed on another ward is added for pharmacy to verify, without an email. <b>Their email tells them to get the ward access code from their ward manager or matron, and they must enter it to sign.</b> Matrons and ward managers see the code on their ward page.</p></div>
       <div class="filters">
         <label class="field">Site<select id="bSite"></select></label>
         <label class="field">Ward<select id="bWard"></select></label>
       </div>
       <label class="field">Work emails<textarea id="bEmails" rows="7" maxlength="40000" placeholder="One per line, or separated by commas or semicolons. You can paste straight from Outlook."></textarea></label>
       <div class="actions"><button class="btn btn-secondary" type="button" id="bCheck">Check list</button></div>
+      <div class="or-line"><span>or import a spreadsheet</span></div>
+      <label class="drop" id="bDrop">
+        <input type="file" accept=".xlsx,.csv" id="bFile">
+        <b>Drop a spreadsheet here, or click to choose one</b>
+        <span>Column A: Email. Column B: Full name. One person per row, one ward per sheet. Excel (.xlsx) or .csv.</span>
+        <a class="linkbtn" href="assets/mass-invite-template.xlsx" download id="bTpl">Download the template to send to a ward manager or matron</a>
+      </label>
       <div id="bOut" class="stack" style="gap:14px"></div>
     </section>
   </section>
@@ -186,6 +193,7 @@
 <div id="printArea" class="print-only" aria-hidden="true"></div>
 <footer class="app-footer" data-footer></footer>
 <script src="vendor/supabase.min.js"></script>
+<script src="vendor/read-excel-file.min.js"></script>
 <script src="shared/api.js"></script>
 <script>
 (async () => {
@@ -653,7 +661,7 @@
   loaders.match = () => {
     if (mScannerMounted) return;
     mScannerMounted = true;
-    mountScanner($('mScanner'), { openLabel: 'Open the camera', holdText: 'Fit just the signature inside the box.', resultText: 'Scanned signature:', onResult: runMatch });
+    mountScanner($('mScanner'), { allowFile: true, openLabel: 'Open the camera', holdText: 'Fit just the signature inside the box.', resultText: 'Scanned signature:', onResult: runMatch });
   };
 
   // ── Accounts ──
@@ -793,16 +801,58 @@
     const wardId = $('bWard').value;
     if (!wardId) return toast('Choose a ward.');
     const text = $('bEmails').value;
-    const found = [...new Set((text.match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).map((e) => e.toLowerCase()))];
-    if (!found.length) return toast('No email addresses found. Paste one per line.');
-    if (found.length > 300) return toast(`That is ${found.length} addresses. Send up to 300 at a time.`);
-    setBusy($('bCheck'), true, 'Checking…');
-    let onWard = new Set();
-    try { const d = await api('ward-list', { wardId }); onWard = new Set(d.rows.map((r) => (r.email || '').toLowerCase())); } catch (err) { setBusy($('bCheck'), false); return toast(err.message); }
-    setBusy($('bCheck'), false);
-    bulk = found.map((email) => ({ email, fullName: nameFromEmail(email), skip: onWard.has(email) }));
-    drawBulk();
+    const found = [...new Set((text.match(EMAIL_IN_TEXT) || []).map((e) => e.toLowerCase()))];
+    if (!found.length) return toast('No email addresses found. Paste one per line, or import a spreadsheet.');
+    await preview(found.map((email) => ({ email, fullName: nameFromEmail(email) })), $('bCheck'));
   });
+  const EMAIL_IN_TEXT = /[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+  // Builds the list to check from pasted emails or a spreadsheet, skipping anyone already on the ward.
+  async function preview(entries, btn, notes = []) {
+    const wardId = $('bWard').value;
+    if (!wardId) return toast('Choose a ward.');
+    const seen = new Set(), list = [];
+    for (const x of entries) { if (!seen.has(x.email)) { seen.add(x.email); list.push(x); } }
+    if (list.length > 300) return toast(`That is ${list.length} people. Send up to 300 at a time.`);
+    setBusy(btn, true, 'Checking…');
+    let onWard = new Set();
+    try { const d = await api('ward-list', { wardId }); onWard = new Set(d.rows.map((r) => (r.email || '').toLowerCase())); } catch (err) { setBusy(btn, false); return toast(err.message); }
+    setBusy(btn, false);
+    bulk = list.map((x) => ({ email: x.email, fullName: x.fullName || nameFromEmail(x.email), skip: onWard.has(x.email) }));
+    drawBulk();
+    if (notes.length) $('bOut').insertAdjacentHTML('afterbegin', `<div class="alert alert-info" role="status">${notes.map(esc).join('<br>')}</div>`);
+  }
+  // ── Spreadsheet: Email in one column, Full name in the other ──
+  async function importSheet(file) {
+    if (!$('bWard').value) return toast('Choose the site and ward first.');
+    let grid;
+    try { grid = await readSheet(file); } catch (err) { return toast(err.message); }
+    if (!grid.length) return toast('That spreadsheet is empty.');
+    const head = grid[0].map((h) => h.trim().toLowerCase());
+    let ei = head.findIndex((h) => /mail/.test(h)), ni = head.findIndex((h) => /name/.test(h));
+    let body = grid.slice(1);
+    if (ei < 0) {
+      // No headings: whichever column holds email addresses is the email; the next one is the name.
+      ei = grid[0].findIndex((c) => /@/.test(c)); ni = ei === 0 ? 1 : 0; body = grid;
+      if (ei < 0) return toast('No email column found. Use the template: Email in column A, Full name in column B.');
+    }
+    const entries = [], bad = [];
+    body.forEach((row, i) => {
+      const raw = String(row[ei] ?? '').trim(), name = ni >= 0 ? String(row[ni] ?? '').trim().replace(/\s+/g, ' ') : '';
+      const m = raw.match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+      if (!m) { if (raw || name) bad.push(i + (body === grid ? 1 : 2)); return; }
+      entries.push({ email: m[0].toLowerCase(), fullName: name.slice(0, 80) });
+    });
+    if (!entries.length) return toast('No email addresses found in that spreadsheet.');
+    $('bEmails').value = '';
+    const notes = [`Imported ${entries.length} ${entries.length === 1 ? 'person' : 'people'} from ${file.name}.`];
+    if (bad.length) notes.push(`Skipped row${bad.length === 1 ? '' : 's'} ${bad.slice(0, 12).join(', ')}${bad.length > 12 ? '…' : ''}: no valid email address.`);
+    await preview(entries, $('bCheck'), notes);
+  }
+  $('bFile').addEventListener('change', () => { const f = $('bFile').files[0]; $('bFile').value = ''; if (f) importSheet(f); });
+  $('bDrop').addEventListener('dragover', (e) => { e.preventDefault(); $('bDrop').classList.add('over'); });
+  $('bDrop').addEventListener('dragleave', (e) => { if (!$('bDrop').contains(e.relatedTarget)) $('bDrop').classList.remove('over'); });
+  $('bDrop').addEventListener('drop', (e) => { e.preventDefault(); $('bDrop').classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) importSheet(f); });
+  $('bTpl').addEventListener('click', (e) => e.stopPropagation());
   function drawBulk(done = false) {
     const ward = structure.wards.find((w) => w.id === $('bWard').value);
     const todo = bulk.filter((b) => !b.skip && !b.result);

@@ -1,6 +1,6 @@
 // Signatory Manager by ED&G™ — shared client code
 
-const APP_VERSION = '1.9.8';
+const APP_VERSION = '1.9.11';
 
 const SUPABASE_URL = 'https://cphiajzdvmykuiphguib.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_DfnjpPZpXhnneeQ4E9H2tQ_iCDxSX32';
@@ -34,6 +34,27 @@ function lastReviewText(w, latest) {
   if (!w.lastReviewedAt) return 'Not reviewed yet.';
   const signed = latest && latest.reviewed_at === w.lastReviewedAt && latest.declaration ? ' (declaration signed)' : '';
   return `Last reviewed ${fmtDateTime(w.lastReviewedAt)} by ${w.lastReviewedBy || 'unknown'}${signed}.`;
+}
+// Reads an .xlsx (first sheet) or .csv file into rows of text, dropping blank rows.
+async function readSheet(file) {
+  if (file.size > 5 * 1024 * 1024) throw new Error('That file is over 5 MB. Split it into smaller sheets.');
+  let grid;
+  if (/\.csv$/i.test(file.name)) {
+    const text = (await file.text()).replace(/^\uFEFF/, ''); grid = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === ',' || ch === ';') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); grid.push(row); row = []; cell = ''; }
+      else cell += ch;
+    }
+    if (cell || row.length) { row.push(cell); grid.push(row); }
+  } else if (/\.xlsx$/i.test(file.name)) {
+    if (typeof readXlsxFile !== 'function') throw new Error('The spreadsheet reader did not load. Refresh the page.');
+    try { grid = await readXlsxFile(file); } catch { throw new Error("That file couldn't be read as an Excel sheet."); }
+  } else throw new Error('Use an Excel .xlsx file or a .csv file. Older .xls files: open in Excel and save as .xlsx.');
+  return grid.map((r) => r.map((c) => (c == null ? '' : String(c)))).filter((r) => r.some((c) => c.trim()));
 }
 function fmtDateTime(d) { return d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'; }
 // "2 months 16 days" between two dates.
@@ -534,13 +555,49 @@ const SCAN_STEPS = [
   'Use a <b>black pen</b> and press firmly. Pencil, coloured ink, faint or broken lines will be rejected.',
   'Sign <b>large</b>, in the middle of the paper, as you sign on CD orders.',
   'Put the paper on a flat surface in <b>good light</b>, with no shadows across it.',
-  'Open the camera and hold your phone straight above the paper so the signature <b>fills the box</b>. It is captured automatically once it is clear.',
+  'Open the camera and hold your phone straight above the paper so the signature <b>fills the box</b>. If the box turns <b>red</b>, part of the writing is outside it: move the phone further away, or closer, as the message says. It is captured automatically once the box turns green.',
+  'You must scan it there and then with this page. Photos cannot be uploaded.',
 ];
 const DESTROY_NOTE = 'Once you have submitted, destroy the paper with your signature on it: tear it up and put it in confidential waste.';
 
+// Checks the live picture around the guide box: ink in the ring just outside the box, or
+// touching its edge, means part of the signature (or other writing) is cut off.
+// Returns '' when the signature sits fully inside with white paper all round.
+function edgeTrouble(video, x0, y0, w, h) {
+  const vw = video.videoWidth, vh = video.videoHeight, m = h * 0.22;
+  const rx = Math.max(0, x0 - m), ry = Math.max(0, y0 - m), rw = Math.min(vw, x0 + w + m) - rx, rh = Math.min(vh, y0 + h + m) - ry;
+  const scale = Math.min(1, 360 / Math.max(rw, rh));
+  const W = Math.max(1, Math.round(rw * scale)), H = Math.max(1, Math.round(rh * scale));
+  const c = edgeTrouble.c || (edgeTrouble.c = document.createElement('canvas')); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(video, rx, ry, rw, rh, 0, 0, W, H);
+  const px = x.getImageData(0, 0, W, H).data, lum = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) lum[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+  const T = 24, tw = Math.ceil(W / T), th = Math.ceil(H / T), bg = new Float32Array(tw * th);
+  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+    const vals = [];
+    for (let y = ty * T; y < Math.min(H, ty * T + T); y += 2) for (let xx = tx * T; xx < Math.min(W, tx * T + T); xx += 2) vals.push(lum[y * W + xx]);
+    vals.sort((a, b) => a - b); bg[ty * tw + tx] = vals[Math.floor(vals.length * 0.9)] || 255;
+  }
+  // The box in this picture's coordinates, and a thin band just inside its edge.
+  const fx0 = (x0 - rx) * scale, fy0 = (y0 - ry) * scale, fx1 = fx0 + w * scale, fy1 = fy0 + h * scale, band = Math.max(2, h * scale * 0.05);
+  let outside = 0, edge = 0, ring = 0;
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
+    const inBox = xx >= fx0 && xx < fx1 && y >= fy0 && y < fy1;
+    const inBand = inBox && (xx < fx0 + band || xx >= fx1 - band || y < fy0 + band || y >= fy1 - band);
+    if (!inBox) ring++;
+    const b = bg[Math.floor(y / T) * tw + Math.floor(xx / T)];
+    if (b < 90) continue; // not white paper here (desk, shadow): ignored rather than counted as ink
+    if (1 - lum[y * W + xx] / b > 0.3) { if (!inBox) outside++; else if (inBand) edge++; }
+  }
+  if (outside > Math.max(8, ring * 0.0025) || edge > Math.max(6, band * (fx1 - fx0) * 0.01)) return 'out';
+  return '';
+}
+
 // Camera scanner: live camera with a guide box that captures dark ink on a light
-// background automatically, plus a photo fallback. Calls onResult(pngDataUrl).
-function mountScanner(el, { openLabel = 'Open the camera', holdText = 'Hold the phone over the signature so it sits inside the box.', resultText = 'This is how the signature will look. If it is not clear, capture it again.', onResult = () => {} } = {}) {
+// background automatically. The box turns red, with a message, if writing runs outside it.
+// allowFile adds a photo upload (used only by governance's Match a signature); signing must be live.
+function mountScanner(el, { openLabel = 'Open the camera', holdText = 'Hold the phone over the signature so it sits inside the box.', resultText = 'This is how the signature will look. If it is not clear, capture it again.', onResult = () => {}, allowFile = false } = {}) {
   el.innerHTML = `
     <button type="button" class="btn btn-teal" data-cam-open>${esc(openLabel)}</button>
     <div class="cam" data-cam hidden>
@@ -548,8 +605,9 @@ function mountScanner(el, { openLabel = 'Open the camera', holdText = 'Hold the 
       <div class="cam-status" role="status" aria-live="polite">${esc(holdText)}</div>
       <div class="row-btns"><button type="button" class="btn btn-secondary" data-cam-close>Close camera</button><button type="button" class="btn btn-primary" data-cam-snap disabled>Capture now</button></div>
     </div>
-    <label class="linkbtn scan-btn"><input type="file" accept="image/*" capture="environment" data-file><span data-label>Camera not working? Take or choose a photo instead</span></label>
+    ${allowFile ? '<label class="linkbtn scan-btn"><input type="file" accept="image/*" capture="environment" data-file><span data-label>Camera not working? Take or choose a photo instead</span></label>' : ''}
     <div data-out></div>`;
+  const noCam = allowFile ? 'use "Take or choose a photo instead"' : 'sign on the touchscreen instead if that option is shown, or try another phone';
   const openBtn = el.querySelector('[data-cam-open]'), out = el.querySelector('[data-out]');
   const cam = el.querySelector('[data-cam]'), video = cam.querySelector('video'), status = cam.querySelector('.cam-status'), snap = el.querySelector('[data-cam-snap]');
   let stream = null, timer = 0, goodRun = 0, on = false;
@@ -567,6 +625,7 @@ function mountScanner(el, { openLabel = 'Open the camera', holdText = 'Hold the 
   }
   function stop() {
     on = false;
+    cam.querySelector('.cam-frame').classList.remove('bad', 'good');
     clearInterval(timer); timer = 0; goodRun = 0;
     if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
     video.srcObject = null; cam.hidden = true; openBtn.hidden = false;
@@ -583,27 +642,38 @@ function mountScanner(el, { openLabel = 'Open the camera', holdText = 'Hold the 
       stop(); showResult(png);
     } catch (err) { status.textContent = err.message; status.className = 'cam-status bad'; goodRun = 0; }
   }
+  const frameEl = cam.querySelector('.cam-frame');
+  function setFrame(state) { frameEl.classList.toggle('bad', state === 'bad'); frameEl.classList.toggle('good', state === 'good'); }
   function checkFrame() {
     if (!video.videoWidth) return;
     try {
       const [x0, y0, w, h] = frameRect();
+      if (edgeTrouble(video, x0, y0, w, h)) {
+        goodRun = 0; snap.disabled = true; setFrame('bad');
+        status.className = 'cam-status red';
+        status.textContent = 'Part of the writing is outside the box. Move the phone further away until all of the signature is inside the box, with white paper all round it. Keep any other writing out of view.';
+        return;
+      }
       inkFromImage(video, video.videoWidth, video.videoHeight, x0, y0, w, h, 420, true);
-      goodRun++; snap.disabled = false;
+      goodRun++; snap.disabled = false; setFrame('good');
       status.className = 'cam-status good';
       status.textContent = goodRun >= 3 ? 'Signature found. Capturing…' : 'Signature found. Hold still…';
       if (goodRun >= 4) capture();
     } catch (err) {
       goodRun = 0; snap.disabled = true;
-      status.className = 'cam-status bad'; status.textContent = err.message;
+      const small = /too small/i.test(err.message);
+      setFrame(small ? 'bad' : '');
+      status.className = small ? 'cam-status red' : 'cam-status bad';
+      status.textContent = small ? 'The signature is too small. Move the phone closer until the signature fills most of the box.' : err.message;
     }
   }
   openBtn.addEventListener('click', async () => {
-    if (!navigator.mediaDevices?.getUserMedia) { out.innerHTML = '<div class="alert alert-error" role="alert">This browser can\'t open the camera here. Use "Take or choose a photo instead".</div>'; return; }
+    if (!navigator.mediaDevices?.getUserMedia) { out.innerHTML = `<div class="alert alert-error" role="alert">This browser can't open the camera here. Please ${esc(noCam)}.</div>`; return; }
     out.innerHTML = '';
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     } catch {
-      out.innerHTML = '<div class="alert alert-error" role="alert">The camera could not be opened. Allow camera access for this page in your browser or phone settings, or use "Take or choose a photo instead".</div>';
+      out.innerHTML = `<div class="alert alert-error" role="alert">The camera could not be opened. Allow camera access for this page in your browser or phone settings, or ${esc(noCam)}.</div>`;
       return;
     }
     on = true;
@@ -616,7 +686,7 @@ function mountScanner(el, { openLabel = 'Open the camera', holdText = 'Hold the 
   el.querySelector('[data-cam-close]').addEventListener('click', stop);
   snap.addEventListener('click', capture);
   window.addEventListener('pagehide', () => { if (on) stop(); });
-  el.querySelector('[data-file]').addEventListener('change', async (e) => {
+  el.querySelector('[data-file]')?.addEventListener('change', async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
     out.innerHTML = '<div class="alert alert-info" role="status">Checking the photo…</div>';

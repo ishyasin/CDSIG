@@ -28,7 +28,7 @@
     <h2 id="s1">1. Your ward</h2>
     <div id="inviteInfo" hidden></div>
     <div class="grid-2" style="align-items:end">
-      <label class="field">Ward code<input id="code" class="serial" autocomplete="off" maxlength="24" placeholder="e.g. AB12-CD34" required><span class="hint-text">Pharmacy governance gives you this code.</span></label>
+      <label class="field">Ward code<input id="code" class="serial" autocomplete="off" maxlength="24" placeholder="e.g. AB12-CD34" required><span class="hint-text">Your invite email says who to ask for it: pharmacy governance, or your matron.</span></label>
       <button class="btn btn-secondary" type="button" id="checkBtn">Check code</button>
     </div>
     <div id="wardOut"></div>
@@ -42,7 +42,7 @@
         <label class="field">Last name<input id="lastName" autocomplete="family-name" maxlength="60" required></label>
       </div>
       <label class="field">Work email<input id="email" type="email" autocomplete="email" maxlength="254" required></label>
-      <label class="field">Your role<select id="role"><option value="matron">Matron</option><option value="ward_manager">Ward Manager</option></select></label>
+      <label class="field">Your role<select id="role" disabled><option value="matron">Matron</option><option value="ward_manager">Ward Manager</option></select></label>
       <p class="small muted" id="lockNote" hidden>Your name, email and role were set by pharmacy governance in your invite. Ask them if anything needs changing.</p>
       <div class="grid-2">
         <label class="field">User ID<input id="userId" autocomplete="username" maxlength="32" required><span class="hint-text">3–32 letters, numbers, dot, dash or underscore. You sign in with this.</span></label>
@@ -84,7 +84,12 @@
   let cap = null;
 
   (async () => {
-    if (!TOKEN) return;
+    // Accounts are by invite only: without an invite link there is nothing to fill in.
+    const noInvite = (msg) => {
+      document.querySelectorAll('main > section.card, #form').forEach((x) => { x.hidden = true; });
+      showAlert('alert', msg);
+    };
+    if (!TOKEN) return noInvite('Matron and ward manager accounts are by invite only. Open the link in your invite email. If you have not had one, ask pharmacy governance (or, for a ward manager, your matron) to invite you.');
     try {
       invite = await publicApi('check-manager-invite', { token: TOKEN });
       $('inviteInfo').hidden = false;
@@ -96,7 +101,7 @@
       }
       if (invite.role) { $('role').value = invite.role; $('role').disabled = true; $('role').classList.add('locked'); }
       $('lockNote').hidden = false;
-    } catch (err) { showAlert('alert', err.message); }
+    } catch (err) { noInvite(err.message); }
   })();
 
   async function checkCode() {
