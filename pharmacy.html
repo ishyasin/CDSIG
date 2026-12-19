@@ -44,7 +44,7 @@
     </section>
     <section class="stack" style="gap:14px" aria-labelledby="rjH">
       <div class="sec-head"><h2 id="rjH">Rejected</h2><span class="badge-lg" id="rjCount" style="background:#e7edf6;color:var(--navy)"></span></div>
-      <p class="muted small" style="margin:0">Everyone pharmacy has rejected, with the reason and who rejected them. Kept for <span data-keep></span> years.</p>
+      <p class="muted small" style="margin:0">Everyone pharmacy has rejected, with the reason and who rejected them, latest first. Search to find older ones. Kept for <span data-keep></span> years.</p>
       <form id="rjForm" class="filters" novalidate><label class="field" style="flex:2 1 260px">Search<input id="rjQ" type="search" placeholder="Name, email, ward, registration number or who rejected"></label><button class="btn btn-secondary" type="submit">Search</button></form>
       <section class="card"><div class="table-wrap" id="rejected"><div class="empty">Loading…</div></div></section>
     </section>
@@ -193,7 +193,6 @@
 <div id="printArea" class="print-only" aria-hidden="true"></div>
 <footer class="app-footer" data-footer></footer>
 <script src="vendor/supabase.min.js"></script>
-<script src="vendor/read-excel-file.min.js"></script>
 <script src="shared/api.js"></script>
 <script>
 (async () => {
@@ -268,10 +267,11 @@
 
   // ── To do ──
   loaders.todo = async () => { await Promise.all([loaders.queue(), loaders.flags(), loaders.rejected()]); refreshBadge(); };
+  let rejAll = false;
   loaders.rejected = async () => {
-    let items;
-    try { ({ items } = await api('rejected-list', { q: $('rjQ').value })); } catch (err) { $('rejected').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
-    $('rjCount').textContent = items.length;
+    let items, total, all;
+    try { ({ items, total, all } = await api('rejected-list', { q: $('rjQ').value, all: rejAll })); } catch (err) { $('rejected').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+    $('rjCount').textContent = total;
     $('rejected').innerHTML = items.length ? `<table class="t tstack"><thead><tr><th scope="col" style="width:22%">Person</th><th scope="col" style="width:16%">Ward</th><th scope="col" style="width:30%">Reason</th><th scope="col" style="width:16%">Rejected by</th><th scope="col" style="width:16%">Outcome</th></tr></thead><tbody>
       ${items.map((x) => `<tr><th scope="row">${esc(x.name || x.email)}<span class="sub">${esc(x.email || '')}${x.pin ? ` · ${esc(x.pin)}` : ''}</span>${x.managerSignup ? '<span class="sub">Matron or ward manager sign-up</span>' : ''}</th>
         <td data-l="Ward">${esc(x.ward || '—')}<span class="sub">${esc(x.site || '')}</span></td>
@@ -279,6 +279,9 @@
         <td data-l="Rejected by">${esc(x.by)}<span class="sub">${esc(x.byRole)}${x.byRole ? ' · ' : ''}${fmtDateTime(x.at)}</span></td>
         <td data-l="Outcome">${x.resent ? '<span class="pill pill-amber">New link sent to correct</span>' : '<span class="pill pill-red">Rejected, final</span>'}</td></tr>`).join('')}</tbody></table>`
       : '<div class="empty">No one has been rejected.</div>';
+    // Only the latest 10 at first; the full list on request.
+    if (!all && total > items.length) $('rejected').insertAdjacentHTML('beforeend', `<div class="actions" style="justify-content:center;margin-top:12px"><button class="btn btn-secondary btn-sm" type="button" id="rjAll">Show all ${total}</button></div>`);
+    $('rjAll')?.addEventListener('click', () => { rejAll = true; loaders.rejected(); });
   };
   $('rjForm').addEventListener('submit', (e) => { e.preventDefault(); loaders.rejected(); });
 

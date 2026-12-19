@@ -14,19 +14,14 @@
   .jt:hover, .jt:focus-visible { border-color: var(--teal); }
   .jt.off { color: var(--faint); text-decoration: line-through; }
   .site-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
-  .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; border: 2px dashed var(--field); border-radius: 14px; padding: 22px 16px; background: var(--bg); color: var(--muted); font-size: 14px; cursor: pointer; transition: border-color .15s, background .15s; }
-  .drop b { color: var(--navy); font-size: 15px; }
-  .drop.over { border-color: var(--teal); background: #e3f3f5; }
-  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-  .drop:focus-within { outline: 3px solid rgba(18,160,173,.3); outline-offset: 2px; }
 </style>
 </head>
 <body>
 <header class="topbar" data-topbar></header>
 <main>
   <div class="page-head">
-    <div class="title"><h1>Developer panel</h1><p class="muted">Trusts, their sites and wards, and Pharmacy Governance accounts. Only you can import wards in bulk.</p></div>
-    <div class="actions"><a class="btn btn-secondary" href="pharmacy.html">Open the pharmacy screens</a><button class="btn btn-teal" type="button" id="addTrust">Add a trust</button></div>
+    <div class="title"><h1>Developer panel</h1><p class="muted">Trusts, their sites and wards, Pharmacy Governance accounts and the audit trail. Only you can import wards in bulk.</p></div>
+    <div class="actions"><a class="btn btn-secondary" href="pharmacy.html">Open the pharmacy screens</a><button class="btn btn-secondary" type="button" id="invGov">Invite a governance user</button><button class="btn btn-teal" type="button" id="addTrust">Add a trust</button></div>
   </div>
   <section class="card" aria-labelledby="jtH">
     <div class="trust-head"><div><h2 id="jtH">Job titles</h2><span class="small muted">The drop-down people choose from when they sign, for every trust. Switching one off hides it from the list; entries already saved keep their text.</span></div>
@@ -34,6 +29,15 @@
     <div id="jobTitles" class="jt-list"><span class="faint small">Loading…</span></div>
   </section>
   <div id="trusts" class="stack" style="gap:24px"><div class="empty">Loading…</div></div>
+  <section class="card stack" style="gap:14px" aria-labelledby="gvH">
+    <div class="trust-head"><div><h2 id="gvH">Pharmacy Governance accounts</h2><span class="small muted">Everyone with a governance account or invite, for every trust. Invite someone with their name and email; they choose their own User ID and passcode from the email.</span></div></div>
+    <div class="filters">
+      <label class="field">Trust<select id="gTrust"><option value="">All trusts</option></select></label>
+      <label class="field">Show<select id="gShow"><option value="">Everyone</option><option value="invited">Invited, not set up yet</option><option value="expired">Invite expired</option><option value="active">Active</option><option value="suspended">Suspended</option></select></label>
+      <label class="field" style="flex:2 1 220px">Search<input id="gQ" type="search" placeholder="Name, email or User ID"></label>
+    </div>
+    <div id="govList" class="stack" style="gap:18px"><div class="empty">Loading…</div></div>
+  </section>
   <section class="card stack" style="gap:14px" aria-labelledby="auH">
     <div><h2 id="auH">Audit trail</h2><span class="small muted">Every change in one trust, newest first. Only you can see this. Kept for <span data-keep></span> years.</span></div>
     <form id="aForm" class="filters" novalidate>
@@ -49,7 +53,6 @@
 </main>
 <footer class="app-footer" data-footer></footer>
 <script src="vendor/supabase.min.js"></script>
-<script src="vendor/read-excel-file.min.js"></script>
 <script src="shared/api.js"></script>
 <script>
 (async () => {
@@ -94,16 +97,14 @@
   async function load() {
     try { D = await dev('dev-trusts'); } catch (err) { $('trusts').innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
     fillAuditTrusts();
+    drawGov();
     $('trusts').innerHTML = D.trusts.length ? D.trusts.map((t) => {
       const sites = D.sites.filter((s) => s.trust_id === t.id);
       const gov = D.governance.filter((g) => g.trust_id === t.id);
       return `<section class="card trust">
         <div class="trust-head"><div><h2>${esc(t.name)} ${t.active ? '' : '<span class="pill pill-red">Suspended</span>'}</h2><span class="small muted">Review every ${t.review_months} month${t.review_months === 1 ? '' : 's'} · Signing: ${esc(sigText(t))}</span></div>
-          <div class="actions"><button class="btn btn-secondary btn-sm" data-op="edit-trust" data-id="${t.id}">Edit trust</button><button class="btn btn-secondary btn-sm" data-op="add-site" data-id="${t.id}">Add site</button><button class="btn btn-teal btn-sm" data-op="add-gov" data-id="${t.id}">Add governance account</button></div></div>
-        <div class="stack" style="gap:6px"><h3>Pharmacy Governance</h3>
-          ${gov.length ? `<table class="t"><tbody>${gov.map((g) => `<tr><th scope="row">${esc(g.first_name)} ${esc(g.last_name)}<span class="sub">${esc(g.user_id)} · ${esc(g.email || '')}</span></th><td>${g.active ? '<span class="pill pill-green">Active</span>' : '<span class="pill pill-red">Suspended</span>'}</td>
-            <td><div class="actions"><button class="btn btn-secondary btn-sm" data-op="gov-${g.active ? 'suspend' : 'reactivate'}" data-id="${g.id}">${g.active ? 'Suspend' : 'Reactivate'}</button><button class="linkbtn" data-op="gov-reset" data-id="${g.id}">Set passcode</button><button class="linkbtn danger" data-op="gov-delete" data-id="${g.id}">Delete</button></div></td></tr>`).join('')}</tbody></table>` : '<p class="small faint">No governance account yet.</p>'}
-        </div>
+          <div class="actions"><button class="btn btn-secondary btn-sm" data-op="edit-trust" data-id="${t.id}">Edit trust</button><button class="btn btn-secondary btn-sm" data-op="add-site" data-id="${t.id}">Add site</button><button class="btn btn-teal btn-sm" data-op="add-gov" data-id="${t.id}">Invite a governance user</button></div></div>
+        <p class="small muted" style="margin:0">Pharmacy Governance: ${gov.filter((g) => g.active).length} active${gov.some((g) => !g.active) ? `, ${gov.filter((g) => !g.active).length} suspended` : ''}${(() => { const iv = (D.invites || []).filter((v) => v.trust_id === t.id), ex = iv.filter((v) => new Date(v.expires_at) < new Date()).length; return `${iv.length - ex ? `, ${iv.length - ex} invited` : ''}${ex ? `, ${ex} invite${ex === 1 ? '' : 's'} expired` : ''}`; })()}. <a href="#gvH" data-gov-trust="${t.id}">Manage</a></p>
         <div class="stack" style="gap:10px"><h3>Sites and wards</h3>
           <label class="drop" data-drop="${t.id}">
             <input type="file" accept=".xlsx,.csv" data-file="${t.id}">
@@ -165,51 +166,97 @@
       if (!(await dialog({ title: `New code for ${w.name}?`, intro: 'The old code stops working for new sign-ups. Existing accounts are not affected.', confirm: 'Make a new code' }))) return;
       call = () => dev('dev-save-ward', { id, name: w.name, active: w.active, newCode: true });
     } else if (op === 'add-gov') {
-      const o = await dialog({ title: 'Add a Pharmacy Governance account', intro: 'Give them the User ID and temporary passcode in person. They choose their own passcode when they first sign in.', fields: [
-        { id: 'firstName', label: 'First name', required: true }, { id: 'lastName', label: 'Last name', required: true },
-        { id: 'email', label: 'Work email', type: 'email', required: true }, { id: 'userId', label: 'User ID', required: true, autocomplete: 'off' },
-        { id: 'passcode', label: 'Temporary passcode', required: true, autocomplete: 'off', hint: 'At least 8 characters.' }], confirm: 'Create account' });
-      if (!o) return; call = () => dev('dev-create-governance', { trustId: id, ...o });
-    } else if (op.startsWith('gov-')) {
-      const g = D.governance.find((x) => x.id === id), name = `${g.first_name} ${g.last_name}`;
-      const sub = op.slice(4);
-      const body = { id, op: sub };
-      if (sub === 'reset') {
-        const o = await dialog({ title: `Set a passcode for ${name}`, fields: [{ id: 'passcode', label: 'Temporary passcode', required: true, autocomplete: 'off' }], confirm: 'Set passcode' });
-        if (!o) return; body.passcode = o.passcode;
-      } else if (sub === 'delete') {
-        if (!(await confirmDelete({ title: `Delete ${name}'s account?`, consequence: 'They can no longer sign in to Pharmacy Governance.' }))) return;
-      } else if (sub === 'suspend') {
-        if (!(await dialog({ title: `Suspend ${name}?`, intro: 'They cannot sign in until reactivated.', confirm: 'Suspend', danger: true }))) return;
-      }
-      call = () => dev('dev-governance-account', body);
+      return inviteGov(id);
     }
     if (call && await run(b, call, 'Saved')) load();
   });
 
+  // ── Pharmacy Governance: invite by name and email, then manage every trust's accounts ──
+  async function inviteGov(trustId, pre = {}) {
+    if (!D.trusts.length) return toast('Add a trust first.');
+    const o = await dialog({ title: 'Invite a governance user', intro: 'They get an email from ED&G with a link to choose their own User ID and passcode. The link works once and lasts 7 days.', fields: [
+      { id: 'trustId', type: 'select', label: 'Trust they look after', options: D.trusts.map((t) => ({ value: t.id, label: t.name })), value: trustId || D.trusts[0].id },
+      { id: 'firstName', label: 'First name', required: true, value: pre.firstName || '' }, { id: 'lastName', label: 'Last name', required: true, value: pre.lastName || '' },
+      { id: 'email', label: 'Work email', type: 'email', required: true, value: pre.email || '' }], confirm: 'Invite' });
+    if (!o) return;
+    if (await run($('invGov'), () => dev('dev-invite-governance', o), `Invite sent to ${o.email}`)) load();
+  }
+  $('invGov').addEventListener('click', () => inviteGov($('gTrust').value || ''));
+  // Every account and open invite, sorted into categories per trust.
+  function govPeople() {
+    const now = Date.now();
+    return [
+      ...(D.invites || []).map((v) => ({ kind: 'invite', id: v.id, trust: v.trust_id, name: `${v.first_name || ''} ${v.last_name || ''}`.trim(), email: v.email, user: '', state: new Date(v.expires_at).getTime() < now ? 'expired' : 'invited', when: v.created_at })),
+      ...D.governance.map((g) => ({ kind: 'account', id: g.id, trust: g.trust_id, name: `${g.first_name} ${g.last_name}`, email: g.email || '', user: g.user_id, state: g.active ? 'active' : 'suspended', when: g.created_at })),
+    ];
+  }
+  const GOV_STATES = [['invited', 'Invited, not set up yet', 'pill-navy'], ['expired', 'Invite expired', 'pill-amber'], ['active', 'Active', 'pill-green'], ['suspended', 'Suspended', 'pill-red']];
+  function drawGov() {
+    const keep = $('gTrust').value;
+    $('gTrust').innerHTML = '<option value="">All trusts</option>' + D.trusts.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+    if (keep && D.trusts.some((t) => t.id === keep)) $('gTrust').value = keep;
+    const tr = $('gTrust').value, st = $('gShow').value, q = $('gQ').value.trim().toLowerCase();
+    const all = govPeople().filter((x) => (!tr || x.trust === tr) && (!st || x.state === st) && (!q || `${x.name} ${x.email} ${x.user}`.toLowerCase().includes(q)));
+    const trusts = D.trusts.filter((t) => !tr || t.id === tr);
+    $('govList').innerHTML = trusts.map((t) => {
+      const mine = all.filter((x) => x.trust === t.id);
+      if (!mine.length && (st || q)) return '';
+      const groups = GOV_STATES.map(([k, label, pill]) => {
+        const rows = mine.filter((x) => x.state === k);
+        return rows.length ? `<h4 style="margin:12px 0 4px">${label} <span class="small faint">${rows.length}</span></h4>
+          <table class="t tstack"><thead><tr><th scope="col" style="width:36%">Name</th><th scope="col" style="width:22%">User ID</th><th scope="col" style="width:20%">${k === 'invited' || k === 'expired' ? 'Invited' : 'Since'}</th><th scope="col" style="width:22%">Action</th></tr></thead><tbody>
+          ${rows.map((x) => `<tr><th scope="row">${esc(x.name || x.email)}<span class="sub">${esc(x.email)}</span></th><td data-l="User ID">${x.user ? `<span class="mono-pin">${esc(x.user)}</span>` : '<span class="faint">Not chosen yet</span>'}</td>
+            <td data-l="Since">${fmtDate(x.when)} <span class="pill ${pill}" style="margin-left:4px">${label.split(',')[0]}</span></td>
+            <td data-l="Action"><button class="btn btn-secondary btn-sm" data-govman="${x.kind}:${x.id}">Manage</button></td></tr>`).join('')}</tbody></table>` : '';
+      }).join('');
+      return `<div class="site"><div class="site-head"><b>${esc(t.name)}</b><button class="btn btn-secondary btn-sm" data-govinv="${t.id}">Invite a governance user</button></div>${groups || '<p class="small faint">No governance accounts or invites yet.</p>'}</div>`;
+    }).join('') || '<div class="empty">No one matches.</div>';
+  }
+  ['gTrust', 'gShow'].forEach((x) => $(x).addEventListener('change', drawGov));
+  $('gQ').addEventListener('input', drawGov);
+  $('trusts').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-gov-trust]'); if (!a) return;
+    e.preventDefault(); $('gTrust').value = a.dataset.govTrust; drawGov(); $('gvH').scrollIntoView({ behavior: 'smooth' });
+  });
+  $('govList').addEventListener('click', async (e) => {
+    const inv = e.target.closest('[data-govinv]'); if (inv) return inviteGov(inv.dataset.govinv);
+    const b = e.target.closest('[data-govman]'); if (!b) return;
+    const [kind, id] = b.dataset.govman.split(':');
+    const x = govPeople().find((p) => p.id === id && p.kind === kind), name = x.name || x.email;
+    if (kind === 'invite') {
+      const act = await choose({ title: `Invite for ${name}`, intro: esc(x.email), options: [
+        { value: 'resend', label: 'Send a new invite', hint: 'The old link stops working. A new one goes to the same email and lasts 7 days.' },
+        { value: 'cancel', label: 'Cancel the invite', hint: 'The link stops working. You can invite them again later.', danger: true }] });
+      if (!act) return;
+      if (act === 'cancel') { if (await run(b, () => dev('dev-governance-invite', { id, op: 'cancel' }), 'Invite cancelled')) load(); return; }
+      let pre;
+      if (await run(b, async () => { ({ invite: pre } = await dev('dev-governance-invite', { id, op: 'resend' })); })) {
+        await run(b, () => dev('dev-invite-governance', pre), `New invite sent to ${pre.email}`); load();
+      }
+      return;
+    }
+    const g = D.governance.find((p) => p.id === id);
+    const act = await choose({ title: `Manage ${name}`, intro: `${esc(x.email)} · User ID ${esc(x.user)}`, options: [
+      g.active ? { value: 'suspend', label: 'Suspend account', hint: 'They cannot sign in until reactivated.' } : { value: 'reactivate', label: 'Reactivate account', hint: 'They can sign in again.' },
+      { value: 'reset', label: 'Set a temporary passcode', hint: 'Only if they are locked out and Forgotten passcode does not help. They choose their own when they next sign in.' },
+      { value: 'delete', label: 'Delete account', hint: 'They can no longer sign in to Pharmacy Governance.', danger: true }] });
+    if (!act) return;
+    const body = { id, op: act };
+    if (act === 'reset') {
+      const o = await dialog({ title: `Set a passcode for ${name}`, fields: [{ id: 'passcode', label: 'Temporary passcode', required: true, autocomplete: 'off', hint: 'At least 8 characters.' }], confirm: 'Set passcode' });
+      if (!o) return; body.passcode = o.passcode;
+    } else if (act === 'delete') {
+      if (!(await confirmDelete({ title: `Delete ${name}'s account?`, consequence: 'They can no longer sign in to Pharmacy Governance.' }))) return;
+    } else if (act === 'suspend') {
+      if (!(await dialog({ title: `Suspend ${name}?`, intro: 'They cannot sign in until reactivated.', confirm: 'Suspend', danger: true }))) return;
+    }
+    if (await run(b, () => dev('dev-governance-account', body), 'Saved')) load();
+  });
+
   // ── Bulk import from Excel (developer only) ──
   // Reads the first sheet of an .xlsx file (or a .csv) into rows of cells.
-  function parseCsv(text) {
-    const rows = []; let row = [], cell = '', q = false;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
-      else if (ch === '"') q = true;
-      else if (ch === ',') { row.push(cell); cell = ''; }
-      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
-      else cell += ch;
-    }
-    if (cell || row.length) { row.push(cell); rows.push(row); }
-    return rows;
-  }
   async function readRows(file) {
-    if (file.size > 5 * 1024 * 1024) throw new Error('That file is over 5 MB. Split it into smaller sheets.');
-    let grid;
-    if (/\.csv$/i.test(file.name)) grid = parseCsv((await file.text()).replace(/^\uFEFF/, ''));
-    else if (/\.xlsx$/i.test(file.name)) {
-      try { grid = await readXlsxFile(file); } catch { throw new Error("That file couldn't be read as an Excel sheet."); }
-    } else throw new Error('Use an Excel .xlsx file or a .csv file. Older .xls files: open in Excel and save as .xlsx.');
-    grid = grid.map((r) => r.map((c) => (c == null ? '' : String(c)))).filter((r) => r.some((c) => c.trim()));
+    const grid = await readSheet(file);
     if (!grid.length) return [];
     // Find the columns by their headings; without headings, use A = Site, B = Ward, C = Ward code.
     const head = grid[0].map((h) => h.trim().toLowerCase());

@@ -1,6 +1,6 @@
 // Signatory Manager by ED&G™ — shared client code
 
-const APP_VERSION = '1.9.11';
+const APP_VERSION = '1.10.0';
 
 const SUPABASE_URL = 'https://cphiajzdvmykuiphguib.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_DfnjpPZpXhnneeQ4E9H2tQ_iCDxSX32';
@@ -11,9 +11,11 @@ const LOGIN_EMAIL_DOMAIN = 'users.edandg.com';
 const SUPPORT_EMAIL = 'support@edandg.com';
 const KEEP_YEARS = 2;
 
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+// Pages that need sign-in load the Supabase library first. The public pages (signing link,
+// sign-up, passcode reset, email verify) only call the server and skip it, so they load faster.
+const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, storage: window.sessionStorage },
-});
+}) : null;
 
 const ROLE_LABEL = {
   developer: 'Developer', governance: 'Pharmacy Governance', dispensary_manager: 'Dispensary Manager',
@@ -51,7 +53,11 @@ async function readSheet(file) {
     }
     if (cell || row.length) { row.push(cell); grid.push(row); }
   } else if (/\.xlsx$/i.test(file.name)) {
-    if (typeof readXlsxFile !== 'function') throw new Error('The spreadsheet reader did not load. Refresh the page.');
+    // The Excel reader (38 KB) is only fetched the first time someone imports a spreadsheet.
+    if (typeof readXlsxFile !== 'function') {
+      await new Promise((ok, fail) => { const sc = document.createElement('script'); sc.src = 'vendor/read-excel-file.min.js'; sc.onload = ok; sc.onerror = fail; document.head.appendChild(sc); })
+        .catch(() => { throw new Error('The spreadsheet reader did not load. Check your connection and try again.'); });
+    }
     try { grid = await readXlsxFile(file); } catch { throw new Error("That file couldn't be read as an Excel sheet."); }
   } else throw new Error('Use an Excel .xlsx file or a .csv file. Older .xls files: open in Excel and save as .xlsx.');
   return grid.map((r) => r.map((c) => (c == null ? '' : String(c)))).filter((r) => r.some((c) => c.trim()));
@@ -99,11 +105,29 @@ function setBusy(btn, busy, label) {
   else { btn.textContent = btn.dataset.label || btn.textContent; btn.disabled = false; }
 }
 let toastTimer = 0;
+// Keeps keyboard focus inside an open dialog, and returns it to whatever opened it.
+// Returns a function to call when the dialog closes.
+function holdFocus(wrap) {
+  const back = document.activeElement;
+  const onKey = (e) => {
+    if (e.key !== 'Tab') return;
+    const f = [...wrap.querySelectorAll('button,input,select,textarea,a[href],[tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    else if (!wrap.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  };
+  document.addEventListener('keydown', onKey, true);
+  return () => { document.removeEventListener('keydown', onKey, true); if (back && document.contains(back)) back.focus({ preventScroll: true }); };
+}
+
 function toast(msg) {
   let t = $('toast');
   if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.textContent = msg; t.classList.add('on');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3200);
+  // Longer messages stay up longer: about 3 seconds plus a second for every 12 words.
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), Math.min(12000, 3200 + String(msg).split(/\s+/).length * 85));
 }
 
 // ── Edge Function calls ─────────────────────────────────────────────────────
@@ -271,9 +295,10 @@ function openPasscodeChange(me, forced = false) {
         <div class="row-btns">${forced ? '' : '<button type="button" class="btn btn-secondary" id="pcCancel">Cancel</button>'}<button class="btn btn-primary" type="submit" id="pcSave">Save passcode</button></div>
       </form>
     </div>`;
+  const release = holdFocus(wrap);
   document.body.appendChild(wrap);
   (wrap.querySelector('#pc0') || wrap.querySelector('#pc1')).focus();
-  wrap.querySelector('#pcCancel')?.addEventListener('click', () => wrap.remove());
+  wrap.querySelector('#pcCancel')?.addEventListener('click', () => { wrap.remove(); release(); });
   $('pcForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const a = $('pc1').value, b = $('pc2').value;
@@ -291,7 +316,7 @@ function openPasscodeChange(me, forced = false) {
       const { error } = await sb.auth.updateUser({ password: a });
       if (error) throw new Error(/different|same/i.test(error.message) ? 'Choose a passcode different from your current one.' : 'Could not save the passcode. Try a different one.');
       if (forced) await sb.rpc('clear_must_reset');
-      wrap.remove();
+      wrap.remove(); release();
       toast('Passcode changed');
     } catch (err) {
       showAlert('pcAlert', err.message);
@@ -322,7 +347,8 @@ function dialog({ title, intro = '', fields = [], confirm = 'Confirm', danger = 
       </form></div>`;
     document.body.appendChild(wrap);
     // Closes only with its own buttons: clicking outside or pressing Escape does nothing.
-    const close = (v) => { wrap.remove(); resolve(v); };
+    const release = holdFocus(wrap);
+    const close = (v) => { wrap.remove(); release(); resolve(v); };
     wrap.querySelector('#dlgCancel')?.addEventListener('click', () => close(null));
     // A field with filters: '<id>' narrows another field's options to those whose group matches its value
     // (e.g. pick a site, then see only that site's wards). Ticks on hidden options are kept.
@@ -378,7 +404,8 @@ function choose({ title, intro = '', options }) {
       <div class="choices">${options.map((o, i) => `<button type="button" class="choice${o.danger ? ' danger' : ''}" data-i="${i}"><b>${esc(o.label)}</b>${o.hint ? `<span>${esc(o.hint)}</span>` : ''}</button>`).join('')}</div>
       <div class="row-btns"><button type="button" class="btn btn-secondary" data-close>Close</button></div></div>`;
     document.body.appendChild(wrap);
-    const done = (v) => { wrap.remove(); resolve(v); };
+    const release = holdFocus(wrap);
+    const done = (v) => { wrap.remove(); release(); resolve(v); };
     wrap.querySelector('[data-close]').addEventListener('click', () => done(null));
     wrap.querySelectorAll('.choice').forEach((b) => b.addEventListener('click', () => done(options[Number(b.dataset.i)].value)));
     wrap.querySelector('.choice')?.focus();

@@ -129,17 +129,23 @@
     const head = reviewing
       ? '<th scope="col" style="width:16%">Still working here?</th><th scope="col" style="width:28%">Name</th><th scope="col" style="width:22%">Job title</th><th scope="col" style="width:34%">Status</th>'
       : '<th scope="col" style="width:26%">Name</th><th scope="col" style="width:24%">Job title</th><th scope="col" style="width:30%">Status</th><th scope="col" style="width:20%">Action</th>';
-    $('list').innerHTML = `${reviewing ? '<div class="alert alert-info" role="status" style="margin-bottom:10px"><b>Reviewing.</b> Tick everyone who still works on this ward. Anyone you leave unticked is flagged as left and shown as not authorised straight away. Matrons and ward managers are checked by pharmacy governance, not here.</div>' : ''}
-      <table class="t tstack"><thead><tr>${head}</tr></thead><tbody>
-      ${rows.map((r) => {
+    // In a review, list only the people to tick; everyone else is summed up in one line.
+    const shown = reviewing ? rows.filter(reviewable) : rows;
+    const others = reviewing ? [
+      [rows.filter((r) => r.hasAccount && ['verified', 'suspended'].includes(r.status)).length, 'matron or ward manager', 'matrons or ward managers', 'pharmacy governance checks them'],
+      [rows.filter((r) => r.flaggedLeft && !r.hasAccount).length, 'already flagged as left', 'already flagged as left'],
+      [rows.filter((r) => r.status === 'pending').length, 'awaiting pharmacy', 'awaiting pharmacy'],
+      [rows.filter((r) => r.status === 'invited').length, 'link not completed', 'links not completed'],
+      [rows.filter((r) => r.trustSuspended).length, 'suspended across the trust', 'suspended across the trust'],
+    ].filter((x) => x[0]).map(([n, one, many, why]) => `${n} ${n === 1 ? one : many}${why ? ` (${why})` : ''}`) : [];
+    $('list').innerHTML = `${reviewing ? `<div class="alert alert-info" role="status" style="margin-bottom:10px"><b>Reviewing.</b> Tick everyone who still works on this ward. Anyone you leave unticked is flagged as left and shown as not authorised straight away.</div>` : ''}
+      ${reviewing && !shown.length ? '<div class="empty">There is no one to tick in this review.</div>' : `<table class="t tstack"><thead><tr>${head}</tr></thead><tbody>
+      ${shown.map((r) => {
         const name = `<th scope="row">${esc(r.fullName || r.email)}${r.fullName ? `<span class="sub">${esc(r.email)}</span>` : ''}${r.hasAccount ? '<span class="sub">Has a Signatory Manager account</span>' : ''}</th>`;
         const job = `<td data-l="Job title">${esc(r.jobTitle || 'Not yet completed')}</td>`;
         const status = `<td data-l="Status">${statusPill(r)}${r.status === 'invited' ? `<span class="sub">Sent ${fmtDate(r.invitedAt)}</span>` : ''}</td>`;
         if (reviewing) {
-          const tick = reviewable(r)
-            ? `<label class="check" style="margin:0"><input type="checkbox" class="keep" value="${r.id}" aria-label="${esc(r.fullName || r.email)} still works here"><span>Yes</span></label>`
-            : `<span class="small faint">${r.hasAccount && ['verified', 'suspended'].includes(r.status) ? 'Pharmacy governance' : r.flaggedLeft ? 'Already flagged' : 'Not part of review'}</span>`;
-          return `<tr><td data-l="Still working here?">${tick}</td>${name}${job}${status}</tr>`;
+          return `<tr><td data-l="Still working here?"><label class="check" style="margin:0"><input type="checkbox" class="keep" value="${r.id}" aria-label="${esc(r.fullName || r.email)} still works here"><span>Yes</span></label></td>${name}${job}${status}</tr>`;
         }
         const acts = [];
         if (['verified', 'suspended'].includes(r.status) && !r.trustSuspended && !r.hasAccount) acts.push(r.flaggedLeft
@@ -149,7 +155,8 @@
           `<button class="linkbtn danger" data-act="cancel-invite" data-id="${r.id}">Cancel</button>`);
         if (['verified', 'pending'].includes(r.status) && !r.trustSuspended) acts.push(`<button class="linkbtn" data-act="resign" data-id="${r.id}">Ask to sign again</button>`);
         return `<tr>${name}${job}${status}<td data-l="Action"><div class="actions">${acts.join('') || '<span class="faint">—</span>'}</div></td></tr>`;
-      }).join('')}</tbody></table>
+      }).join('')}</tbody></table>`}
+      ${others.length ? `<p class="small muted" style="margin:10px 0 0">Not in this review: ${esc(others.join(', '))}.</p>` : ''}
       ${reviewing ? `<div class="stack" style="gap:12px;margin-top:16px">
         <label class="check box"><input type="checkbox" id="declared"><span><b>Declaration.</b> ${esc(REVIEW_DECLARATION)}</span></label>
         <div id="reviewAlert"></div>
