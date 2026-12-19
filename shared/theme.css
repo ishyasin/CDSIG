@@ -366,10 +366,10 @@ a.ward-link { font-weight: 600; }
   .tabs { padding: 0 12px; }
   main { padding: 20px 14px 40px; }
   .kvs { grid-template-columns: 1fr; }
-  table.t.stack thead { display: none; }
-  table.t.stack tr { display: grid; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
-  table.t.stack td, table.t.stack th { border: 0; padding: 3px 4px; }
-  table.t.stack td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
+  table.t.tstack thead { display: none; }
+  table.t.tstack tr { display: grid; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+  table.t.tstack td, table.t.tstack th { border: 0; padding: 3px 4px; }
+  table.t.tstack td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
 }
 
 .sigtabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg); border-radius: 12px; padding: 4px; }

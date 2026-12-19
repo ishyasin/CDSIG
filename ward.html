@@ -13,8 +13,12 @@
     <div class="title">
       <span class="eyebrow" style="color:var(--teal-text)" id="wardWhere"></span>
       <h1 id="wardName">My ward</h1>
+      <p class="small muted" id="wardCode" hidden style="margin:4px 0 0"></p>
     </div>
-    <label class="field" id="wardPick" hidden style="min-width:260px">Ward<select id="wardSel"></select></label>
+    <div class="actions" style="align-items:flex-end">
+      <label class="field" id="wardPick" hidden style="min-width:260px">Ward<select id="wardSel"></select></label>
+      <button class="btn btn-teal" type="button" id="invJump">Invite a signatory</button>
+    </div>
   </div>
   <div id="banner"></div>
   <div class="split2">
@@ -47,7 +51,7 @@
 <script src="shared/api.js"></script>
 <script>
 (async () => {
-  const me = await requirePage('ward_manager');
+  const me = await requirePage(['matron', 'ward_manager']);
   let wardId = null, data = null;
   const wards = me.wards || [];
   if (!wards.length) {
@@ -68,6 +72,8 @@
     const w = data.ward;
     $('wardName').textContent = w.name;
     $('wardWhere').textContent = w.siteName;
+    $('wardCode').hidden = !w.code;
+    if (w.code) $('wardCode').innerHTML = `Ward access code: <b class="mono-pin">${esc(w.code)}</b> · Give this to staff invited by pharmacy governance in bulk. They need it to sign.`;
     document.title = `${w.name} · Signatory Manager by ED&G™`;
     const last = w.lastReviewedAt ? `Last reviewed ${fmtDate(w.lastReviewedAt)} by ${w.lastReviewedBy}.` : 'This list has not been reviewed yet.';
     const every = `Reviews are due every ${data.reviewMonths} month${data.reviewMonths === 1 ? '' : 's'}.`;
@@ -83,7 +89,7 @@
     $('counts').textContent = `${auth} authorised · ${rows.filter((r) => r.status === 'pending').length} awaiting pharmacy · ${rows.filter((r) => r.status === 'invited').length} link${rows.filter((r) => r.status === 'invited').length === 1 ? '' : 's'} sent`;
     if (!rows.length) { $('list').innerHTML = '<div class="empty">No one is on this list yet. Invite your staff by email.</div>'; }
     else {
-      $('list').innerHTML = `<table class="t stack"><thead><tr><th scope="col" style="width:26%">Name</th><th scope="col" style="width:24%">Job title</th><th scope="col" style="width:30%">Status</th><th scope="col" style="width:20%">Action</th></tr></thead><tbody>
+      $('list').innerHTML = `<table class="t tstack"><thead><tr><th scope="col" style="width:26%">Name</th><th scope="col" style="width:24%">Job title</th><th scope="col" style="width:30%">Status</th><th scope="col" style="width:20%">Action</th></tr></thead><tbody>
         ${rows.map((r) => {
           const acts = [];
           if (['verified', 'suspended'].includes(r.status) && !r.trustSuspended) acts.push(r.flaggedLeft
@@ -142,6 +148,7 @@
     if (await run($('reviewBtn'), () => api('submit-review', { wardId, leave }), 'Review recorded')) load();
   }
 
+  $('invJump').addEventListener('click', () => { $('invForm').scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $('invName').focus({ preventScroll: true }), 350); });
   $('invForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fullName = $('invName').value.trim(), email = $('invEmail').value.trim();

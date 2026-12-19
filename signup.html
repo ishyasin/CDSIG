@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ward manager sign-up · Signatory Manager by ED&amp;G™</title>
+<title>Matron or ward manager sign-up · Signatory Manager by ED&amp;G™</title>
 <link rel="stylesheet" href="shared/theme.css">
 <style>
   main { max-width: 760px; }
@@ -19,7 +19,7 @@
 </div></header>
 <main>
   <div class="stack" style="gap:6px">
-    <h1>Ward manager sign-up</h1>
+    <h1>Matron or ward manager sign-up</h1>
     <p class="muted">Set up your account, then add your own details and signature. Pharmacy governance checks your name and Professional Registration Number before your account is switched on.</p>
   </div>
   <div id="alert"></div>
@@ -42,7 +42,8 @@
         <label class="field">Last name<input id="lastName" autocomplete="family-name" maxlength="60" required></label>
       </div>
       <label class="field">Work email<input id="email" type="email" autocomplete="email" maxlength="254" required></label>
-      <p class="small muted" id="lockNote" hidden>Your name and email were set by pharmacy governance in your invite. Ask them if anything needs changing.</p>
+      <label class="field">Your role<select id="role"><option value="matron">Matron</option><option value="ward_manager">Ward Manager</option></select></label>
+      <p class="small muted" id="lockNote" hidden>Your name, email and role were set by pharmacy governance in your invite. Ask them if anything needs changing.</p>
       <div class="grid-2">
         <label class="field">User ID<input id="userId" autocomplete="username" maxlength="32" required><span class="hint-text">3–32 letters, numbers, dot, dash or underscore. You sign in with this.</span></label>
         <label class="field">Passcode<input id="passcode" type="password" autocomplete="new-password" minlength="8" maxlength="72" required><span class="hint-text">At least 8 characters.</span></label>
@@ -93,6 +94,7 @@
         if (!v) continue;
         $(id).value = v; $(id).readOnly = true; $(id).classList.add('locked');
       }
+      if (invite.role) { $('role').value = invite.role; $('role').disabled = true; $('role').classList.add('locked'); }
       $('lockNote').hidden = false;
     } catch (err) { showAlert('alert', err.message); }
   })();
@@ -129,7 +131,7 @@
       try { features = await sigFeatures(sig); } catch { /* matching data is optional */ }
       const out = await publicApi('manager-signup', {
         token: TOKEN || undefined, code: $('code').value.trim(),
-        firstName: $('firstName').value, lastName: $('lastName').value, email: $('email').value,
+        firstName: $('firstName').value, lastName: $('lastName').value, email: $('email').value, role: $('role').value,
         userId: $('userId').value, passcode: $('passcode').value,
         pin: $('pin').value, jobTitle: $('jobTitle').value, signature: sig, method: cap.method, features, confirm: true,
       });

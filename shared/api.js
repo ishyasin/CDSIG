@@ -1,6 +1,6 @@
 // Signatory Manager by ED&G™ — shared client code
 
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.3';
 
 const SUPABASE_URL = 'https://cphiajzdvmykuiphguib.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_DfnjpPZpXhnneeQ4E9H2tQ_iCDxSX32';
@@ -17,7 +17,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 
 const ROLE_LABEL = {
   developer: 'Developer', governance: 'Pharmacy Governance', dispensary_manager: 'Dispensary Manager',
-  dispensary_readonly: 'Dispensary (read only)', ward_manager: 'Ward Manager',
+  dispensary_readonly: 'Dispensary (read only)', matron: 'Matron', ward_manager: 'Ward Manager',
 };
 
 // ── Small helpers ───────────────────────────────────────────────────────────
@@ -149,7 +149,7 @@ async function signOut() {
 
 function landingPage(me) {
   if (me.role === 'developer') return 'developer.html';
-  if (me.role === 'ward_manager') return 'ward.html';
+  if (me.role === 'matron' || me.role === 'ward_manager') return 'ward.html';
   return 'pharmacy.html';
 }
 
