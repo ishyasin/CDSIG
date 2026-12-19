@@ -1,6 +1,6 @@
 // Signatory Manager by ED&G™ — shared client code
 
-const APP_VERSION = '1.9.3';
+const APP_VERSION = '1.9.5';
 
 const SUPABASE_URL = 'https://cphiajzdvmykuiphguib.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_DfnjpPZpXhnneeQ4E9H2tQ_iCDxSX32';
@@ -29,6 +29,12 @@ function escapeHtml(str) {
 const esc = escapeHtml;
 function $(id) { return document.getElementById(id); }
 function fmtDate(d) { return d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'; }
+// "Last reviewed 19 Dec 2026, 14:40 by Pat Example (declaration signed)" for wards and governance.
+function lastReviewText(w, latest) {
+  if (!w.lastReviewedAt) return 'Not reviewed yet.';
+  const signed = latest && latest.reviewed_at === w.lastReviewedAt && latest.declaration ? ' (declaration signed)' : '';
+  return `Last reviewed ${fmtDateTime(w.lastReviewedAt)} by ${w.lastReviewedBy || 'unknown'}${signed}.`;
+}
 function fmtDateTime(d) { return d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'; }
 // "2 months 16 days" between two dates.
 function spanText(fromIso, toDate = new Date()) {

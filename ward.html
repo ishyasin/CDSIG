@@ -18,6 +18,7 @@
     <div class="actions" style="align-items:flex-end">
       <label class="field" id="wardPick" hidden style="min-width:260px">Ward<select id="wardSel"></select></label>
       <button class="btn btn-teal" type="button" id="invJump">Invite a signatory</button>
+      <button class="btn btn-secondary" type="button" id="invMgr" hidden>Invite a ward manager</button>
     </div>
   </div>
   <div id="banner"></div>
@@ -75,12 +76,12 @@
     $('wardCode').hidden = !w.code;
     if (w.code) $('wardCode').innerHTML = `Ward access code: <b class="mono-pin">${esc(w.code)}</b> · Give this to staff invited by pharmacy governance in bulk. They need it to sign.`;
     document.title = `${w.name} · Signatory Manager by ED&G™`;
-    const last = w.lastReviewedAt ? `Last reviewed ${fmtDate(w.lastReviewedAt)} by ${w.lastReviewedBy}.` : 'This list has not been reviewed yet.';
+    const last = w.lastReviewedAt ? lastReviewText(w, data.reviews?.[0]) : 'This list has not been reviewed yet.';
     const every = `Reviews are due every ${data.reviewMonths} month${data.reviewMonths === 1 ? '' : 's'}.`;
     const cls = w.state === 'ok' ? 'green' : (w.state === 'due' ? 'amber' : 'red');
     const head = w.state === 'never' ? 'Review needed' : w.state === 'overdue' ? `Review overdue by ${spanText(w.nextDue)}`
       : w.state === 'due' ? `Review due by ${fmtDate(w.nextDue)}` : `List in date until ${fmtDate(w.nextDue)}`;
-    $('banner').innerHTML = `<div class="banner ${cls}"><div class="txt"><strong style="font-size:17px">${esc(head)}</strong><span class="small">${esc(last)} ${esc(every)} Check each name below is still working on this ward, then confirm.</span></div>
+    $('banner').innerHTML = `<div class="banner ${cls}"><div class="txt"><strong style="font-size:17px">${esc(head)}</strong><span class="small"><b>${esc(last)}</b> ${esc(every)} Check each name below is still working on this ward, then confirm.</span></div>
       <button class="btn ${cls === 'red' ? 'btn-danger' : 'btn-primary'}" type="button" id="reviewBtn">Start review</button></div>`;
     $('reviewBtn').addEventListener('click', review);
 
@@ -105,7 +106,7 @@
         }).join('')}</tbody></table>`;
     }
     $('history').innerHTML = data.reviews.length
-      ? data.reviews.map((v) => `<div style="display:flex;justify-content:space-between;gap:8px"><span>${fmtDate(v.reviewed_at)}</span><span class="muted">${esc(v.reviewed_by_name)} · ${v.kept} kept${v.flagged ? `, ${v.flagged} flagged` : ''}</span></div>`).join('')
+      ? data.reviews.map((v) => `<div style="display:flex;justify-content:space-between;gap:8px"><span>${fmtDateTime(v.reviewed_at)}</span><span class="muted">${esc(v.reviewed_by_name)} · ${v.kept} kept${v.flagged ? `, ${v.flagged} flagged` : ''}${v.declaration ? ' · declaration signed' : ''}</span></div>`).join('')
       : '<span class="faint">No reviews yet.</span>';
   }
 
@@ -134,20 +135,36 @@
     }
   });
 
+  const REVIEW_DECLARATION = 'I confirm I have checked every person on this list, and only staff who currently work on this ward and are authorised to order controlled drugs remain on it.';
   async function review() {
     const people = data.rows.filter((r) => ['verified', 'suspended'].includes(r.status));
     const out = await dialog({
       title: `Review ${data.ward.name}`,
       intro: people.length ? 'Untick anyone who no longer works on this ward. They are flagged for pharmacy to remove.' : 'There is no one on the list yet. You can still confirm the review.',
-      fields: people.length ? [{ id: 'keep', type: 'checks', label: 'Still working on this ward', options: people.map((p) => ({ value: p.id, label: `${p.fullName || p.email}${p.jobTitle ? ` (${p.jobTitle})` : ''}` })), value: people.filter((p) => !p.flaggedLeft).map((p) => p.id) }] : [],
+      fields: [
+        ...(people.length ? [{ id: 'keep', type: 'checks', label: 'Still working on this ward', options: people.map((p) => ({ value: p.id, label: `${p.fullName || p.email}${p.jobTitle ? ` (${p.jobTitle})` : ''}` })), value: people.filter((p) => !p.flaggedLeft).map((p) => p.id) }] : []),
+        { id: 'declared', type: 'checkbox', label: `<b>Declaration.</b> ${esc(REVIEW_DECLARATION)}` },
+      ],
+      check: (v) => (v.declared ? '' : 'Tick the declaration to confirm the review.'),
       confirm: 'Confirm review',
     });
     if (!out) return;
     const keep = new Set(out.keep || []);
     const leave = people.filter((p) => !keep.has(p.id)).map((p) => p.id);
-    if (await run($('reviewBtn'), () => api('submit-review', { wardId, leave }), 'Review recorded')) load();
+    if (await run($('reviewBtn'), () => api('submit-review', { wardId, leave, declared: out.declared === true }), 'Review recorded')) load();
   }
 
+  // Matrons can invite ward managers to their own wards. Governance still checks them before their account works.
+  if (me.role === 'matron') {
+    $('invMgr').hidden = false;
+    $('invMgr').addEventListener('click', async () => {
+      const o = await dialog({ title: `Invite a ward manager to ${data?.ward?.name || 'this ward'}`, intro: 'They get an email to set up their account. They cannot change the name or email you enter. Give them the ward access code shown at the top of this page. Pharmacy governance checks their name and Professional Registration Number before their account is switched on.', fields: [
+        { id: 'firstName', label: 'First name', required: true }, { id: 'lastName', label: 'Last name', required: true },
+        { id: 'email', label: 'Their work email', type: 'email', required: true }], confirm: 'Send invite' });
+      if (!o) return;
+      await run($('invMgr'), () => api('invite-manager', { wardId, firstName: o.firstName, lastName: o.lastName, email: o.email, role: 'ward_manager' }), `Invite sent to ${o.email}`);
+    });
+  }
   $('invJump').addEventListener('click', () => { $('invForm').scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $('invName').focus({ preventScroll: true }), 350); });
   $('invForm').addEventListener('submit', async (e) => {
     e.preventDefault();

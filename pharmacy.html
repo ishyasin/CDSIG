@@ -81,6 +81,11 @@
       <h2 style="font-size:17px">Invite a signatory to this ward</h2><p class="small muted" style="margin:0 0 8px">They get a one-time link by email. They can't change the name and email you enter.</p>
       <form id="wInvForm" class="filters" novalidate><label class="field">Full name<input id="wInvName" maxlength="80" autocomplete="off"></label><label class="field">Work email<input id="wInvEmail" type="email" placeholder="name@nhs.net"></label><button class="btn btn-teal" id="wInvBtn" type="submit">Send invite</button></form>
     </section>
+    <section class="card" aria-labelledby="wHistH">
+      <h2 id="wHistH" style="font-size:17px">Review history</h2>
+      <p class="small muted" style="margin:0 0 8px">Each time the matron or ward manager confirmed the list, newest first.</p>
+      <div class="table-wrap" id="wHist"></div>
+    </section>
   </section>
 
   <!-- People: find and match -->
@@ -293,7 +298,7 @@
       ${list.map((w) => `<tr><th scope="row"><a href="#" class="ward-link" data-ward="${w.id}">${esc(w.name)}</a>${w.pending || w.flagged || w.invited ? `<span class="sub">${[w.pending && `${w.pending} awaiting pharmacy`, w.flagged && `${w.flagged} flagged as left`, w.invited && `${w.invited} link${w.invited === 1 ? '' : 's'} sent`].filter(Boolean).join(' · ')}</span>` : ''}</th>
         <td data-l="Site">${esc(w.siteName)}</td><td data-l="Authorised">${w.authorised}</td>
         <td data-l="Matron / ward manager">${w.managers.length ? esc(w.managers.join(', ')) : '<span class="pill pill-amber">No manager</span>'}</td>
-        <td data-l="Last review">${w.lastReviewedAt ? fmtDate(w.lastReviewedAt) : 'Never'}</td><td data-l="Next due">${w.nextDue ? fmtDate(w.nextDue) : '—'}</td>
+        <td data-l="Last review">${w.lastReviewedAt ? `${fmtDateTime(w.lastReviewedAt)}<span class="sub">by ${esc(w.lastReviewedBy || '')}</span>` : 'Never'}</td><td data-l="Next due">${w.nextDue ? fmtDate(w.nextDue) : '—'}</td>
         <td data-l="Status">${reviewPill(w)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No wards match.</div>';
   }
   $('fToggle').addEventListener('click', () => { const on = $('fToggle').getAttribute('aria-expanded') !== 'true'; $('fToggle').setAttribute('aria-expanded', String(on)); $('wardFilters').classList.toggle('open', on); });
@@ -304,8 +309,7 @@
   // Ward managers, highlighted in light yellow wherever people are listed.
   function managerStrip(managers = []) {
     if (!managers.length) return '<p class="small faint" style="margin:0 0 10px">No matron or ward manager yet.</p>';
-    return `<div class="mgr-strip"><span>Managed by:</span> ${managers.map((m) => `<span class="pill pill-mgr">${esc(m.name)} · ${esc(m.role || 'Ward Manager')}${m.approved ? '' : ' · waiting for checks'}</span>`).join(' ')}
-      <span class="small faint">Highlighted in yellow in the list.</span></div>`;
+    return `<div class="mgr-strip"><span>Managed by:</span> ${managers.map((m) => `<span class="pill pill-mgr">${esc(m.name)} · ${esc(m.role || 'Ward Manager')}${m.approved ? '' : ' · waiting for checks'}</span>`).join(' ')}</div>`;
   }
   // A read-only table of a ward's people (used by Find a signatory).
   function peopleTable(rows) {
@@ -326,7 +330,11 @@
     $('wName').textContent = w.name; $('wWhere').textContent = w.siteName;
     $('wCode').innerHTML = w.code ? `<div class="tag"><span>Ward code</span> <b class="mono-pin">${esc(w.code)}</b></div>` : '';
     const cls = w.state === 'ok' ? 'green' : (w.state === 'due' ? 'amber' : 'red');
-    $('wBanner').innerHTML = `<div class="banner ${cls}"><div class="txt"><strong>${reviewPill(w)}</strong><span class="small">${w.lastReviewedAt ? `Last reviewed by the ward on ${fmtDate(w.lastReviewedAt)} (${esc(w.lastReviewedBy)}).` : 'The ward has not reviewed this list yet.'}${w.nextDue ? ` Next review due ${fmtDate(w.nextDue)}.` : ''}</span></div></div>`;
+    $('wBanner').innerHTML = `<div class="banner ${cls}"><div class="txt"><strong>${reviewPill(w)}</strong><span class="small"><b>${esc(lastReviewText(w, wardData.reviews?.[0]))}</b>${w.nextDue ? ` Next review due ${fmtDate(w.nextDue)}.` : ''}</span></div></div>`;
+    const rv = wardData.reviews || [];
+    $('wHist').innerHTML = rv.length ? `<table class="t tstack"><thead><tr><th scope="col" style="width:26%">Date and time</th><th scope="col" style="width:26%">Confirmed by</th><th scope="col" style="width:24%">Result</th><th scope="col" style="width:24%">Declaration</th></tr></thead><tbody>
+      ${rv.map((v) => `<tr><th scope="row" style="font-weight:500">${fmtDateTime(v.reviewed_at)}</th><td data-l="Confirmed by">${esc(v.reviewed_by_name || '')}</td><td data-l="Result">${v.kept} kept${v.flagged ? `, ${v.flagged} flagged as left` : ''}</td><td data-l="Declaration">${v.declaration ? '<span class="pill pill-green">Signed</span>' : '<span class="faint">Before declarations</span>'}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty">No reviews yet.</div>';
     const rows = wardData.rows;
     $('wCounts').textContent = `${rows.filter((r) => r.authorised).length} authorised`;
     $('wMgrs').innerHTML = managerStrip(wardData.managers);
@@ -379,7 +387,7 @@
     const w = wardData.ward, rows = wardData.rows.filter((r) => ['verified', 'suspended', 'pending'].includes(r.status));
     $('printArea').innerHTML = `<div class="pr-head"><div><div class="pr-brand">Signatory Manager by ED&amp;G™</div><h1>${esc(w.name)}</h1>
         <div>${esc(w.siteName)} · ${esc(me.trust?.name || '')}</div></div>
-        <div class="pr-meta">Printed ${fmtDateTime(new Date().toISOString())}<br>by ${esc(me.fullName)}<br>${w.lastReviewedAt ? `Last reviewed ${fmtDate(w.lastReviewedAt)}` : 'Not reviewed yet'}</div></div>
+        <div class="pr-meta">Printed ${fmtDateTime(new Date().toISOString())}<br>by ${esc(me.fullName)}<br>${w.lastReviewedAt ? `Last reviewed ${fmtDateTime(w.lastReviewedAt)}<br>by ${esc(w.lastReviewedBy || '')}` : 'Not reviewed yet'}</div></div>
       <p class="pr-note">Controlled drug signatory list. Matrons and ward managers are marked ★. Only people shown as Authorised may order controlled drugs. This list is correct at the time printed; check Signatory Manager for changes.</p>
       <table class="pr-t"><thead><tr><th>Name</th><th>Professional Registration Number</th><th>Job title</th><th>Signature</th><th>Status</th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${r.isManager ? '★ ' : ''}${esc(r.fullName || r.email)}</td><td>${esc(r.pin || '—')}</td><td>${esc(r.jobTitle || '—')}</td>
